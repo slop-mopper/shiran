@@ -1,0 +1,36 @@
+# Rust build output (keep Cargo.lock for the CLI)
+target/
+**/*.rs.bk
+
+# Vivado and XSim generated projects, runs and diagnostics
+.Xil/
+*.xpr
+*.cache/
+*.gen/
+*.hw/
+*.ip_user_files/
+*.runs/
+*.sim/
+xsim.dir/
+*.jou
+vivado*.log
+xsim*.log
+xelab*.log
+xvlog*.log
+xvhdl*.log
+*.wdb
+*.dcp
+*.bit
+*.ltx
+
+# Hardware exports and SDK/Vitis workspace metadata
+*.hdf
+*.xsa
+.metadata/
+
+# Local editor and operating system files
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
