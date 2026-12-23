@@ -153,20 +153,18 @@ fn run(command: Command, dir: &Path, stage: &str, limit: Duration, stream: &mut 
 	run_logged(command, dir, stage, limit, stream, Log::Retained)
 }
 
-/// Stream a tool running in temporary storage. The caller handles any
-/// diagnostic log worth retaining; never advertise a disappearing path.
-pub(crate) fn execute_temporary(command: Command, dir: &Path, stage: &str, limit: Duration) -> Result<String>
-{
-	run_logged(command, dir, stage, limit, &mut std::io::stderr(), Log::Temporary)
-}
-
-enum Log
+/// Temporary logs are saved separately by the caller. Never advertise a
+/// disappearing path in a process error.
+pub(crate) enum Log
 {
 	Retained,
 	Temporary,
 }
 
-fn run_logged(
+/// Mirror the tool's output to a caller-selected stream. The log on disk
+/// and the returned tail always contain the original, unfiltered bytes
+/// (with lossy UTF-8 conversion for the tail).
+pub(crate) fn run_logged(
 	mut command: Command,
 	dir: &Path,
 	stage: &str,

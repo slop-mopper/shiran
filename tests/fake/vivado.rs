@@ -120,6 +120,14 @@ case "$mode" in
     fail) echo place >stage.txt; exit 2 ;;
     block) echo 'bd soc' >stage.txt; exit 1 ;;
     critical) echo 'CRITICAL WARNING: invalid pin' ;;
+    noisy)
+        echo '****** Vivado'
+        echo 'SHIRAN: synth'
+        printf 'INFO: [Synth 8-1] progress\r\n'
+        echo 'WARNING: [Board 49-26] board not installed'
+        echo 'WARNING: [Board 49-26] another board not installed' >&2
+        echo 'Unlabelled progress'
+        printf 'SHIRAN: worst setup slack 2.5 ns, hold slack 0.1 ns' ;;
 esac
 
 goal=$(sed -n 's/^set goal //p' build.tcl)
@@ -197,6 +205,35 @@ fn tool_command(project: &Project) -> Command
 fn output_dir(text: &str) -> PathBuf
 {
 	PathBuf::from(text.lines().find_map(|line| line.strip_prefix("Artefacts: ")).unwrap())
+}
+
+#[test]
+fn compact_vivado_output_keeps_progress_and_timing_without_changing_the_log()
+{
+	let project = Project::new(TARGET);
+	let mut log = Vec::new();
+	for args in [&["build"][..], &["-v", "build"], &["build", "--verbose"]] {
+		let output = launcher(&project).args(args).env("FAKE_BUILD", "noisy").output().unwrap();
+		let stderr = output.stderr.clone();
+		let text = success(output);
+		let recorded = fs::read(output_dir(&text).join("vivado.log")).unwrap();
+		if args.len() == 1 {
+			let concise = String::from_utf8(stderr).unwrap();
+			assert!(concise.contains("SHIRAN: synth\n") && concise.contains("hold slack 0.1 ns\n"));
+			assert!(
+				concise.contains("2 warnings") && concise.contains("--verbose"),
+				"{concise}"
+			);
+			for hidden in ["******", "INFO:", "Board 49-26", "Unlabelled"] {
+				assert!(!concise.contains(hidden) && !text.contains(hidden), "{concise}");
+				assert!(String::from_utf8_lossy(&recorded).contains(hidden));
+			}
+			log = recorded;
+		} else {
+			assert_eq!(recorded, log);
+			assert_eq!(stderr, log);
+		}
+	}
 }
 
 #[test]

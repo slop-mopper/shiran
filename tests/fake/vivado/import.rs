@@ -295,12 +295,38 @@ fn multiline_vivado_messages_reach_both_the_live_stream_and_the_final_diagnostic
 			!summary.contains("WARNING: unrelated") && !summary.contains("SHIRAN:"),
 			"{summary}"
 		);
+		assert!(!stream.contains("WARNING: unrelated") && !stream.contains("INFO: Exiting Vivado"));
 		if mode == "unvalidated" {
-			assert!(stream.ends_with("INFO: Exiting Vivado"));
+			assert!(stream.contains("SHIRAN: settings"));
 		} else {
 			assert!(!summary.contains("CRITICAL WARNING:"));
 		}
 		assert!(!project.0.path().join("candidate").exists());
+	}
+}
+
+#[test]
+fn import_retains_unfiltered_failures_and_verbose_can_follow_a_nested_command()
+{
+	let project = fixture();
+	for verbose in [false, true] {
+		let mut cmd = import(&project, "unvalidated");
+		cmd.args(["--reference-sources", "--dry-run"]);
+		if verbose {
+			cmd.arg("--verbose");
+		}
+		let output = cmd.output().unwrap();
+		assert!(!output.status.success());
+		let stderr = String::from_utf8(output.stderr).unwrap();
+		assert_eq!(stderr.contains("INFO: Exiting Vivado"), verbose);
+		assert_eq!(stderr.contains("WARNING: unrelated"), verbose);
+		assert!(stderr.contains("may result in errors during validation."), "{stderr}");
+	}
+	let logs = fs::read_dir(project.0.path().join(".shiran")).unwrap().collect::<Vec<_>>();
+	assert_eq!(logs.len(), 2);
+	for entry in logs {
+		let text = fs::read_to_string(entry.unwrap().path()).unwrap();
+		assert!(text.contains("WARNING: unrelated") && text.contains("INFO: Exiting Vivado"));
 	}
 }
 

@@ -231,11 +231,17 @@ also write `design.ltx` and `debug.txt` beside `design.bit`. See
 [Hardware Manager](#hardware-manager-for-ila-and-vio-experimental).
 
 Each command runs its prerequisites from source in a fresh
-`.shiran/build-*/` next to the root manifest. It prints that directory,
-streams messages, and retains `build.tcl` and `vivado.log` even on tool
-failure. No saved project, simulation cache, GUI, board connection or
-programming step is involved. Only run trusted projects: XDC, IP and
-block design scripts are executable Tcl.
+`.shiran/build-*/` next to the root manifest. It prints that directory
+and retains `build.tcl` and the full `vivado.log` even on tool failure.
+No saved project, simulation cache, GUI, board connection or programming
+step is involved. Only run trusted projects: XDC, IP and block design
+scripts are executable Tcl.
+
+By default, Shiran shows Vivado stage progress, timing, critical warnings
+and errors, and counts ordinary warnings instead of printing each one.
+Use `shiran -v build` or `shiran build --verbose` to stream the full
+Vivado output to stderr. This changes only the console display, not the
+saved logs, failure checks or output from other tools.
 
 - Pin `vivado = "2023.1"` at the root, matching Vivado's `version -short`
   **exactly**, including any patch suffix such as `2021.1_AR76780`.
@@ -344,6 +350,8 @@ block-design export. Even in a dry run, it validates and saves each block
 design **in the copy** before exporting Tcl. It does not run synthesis,
 upgrade IP or write back to the original project.
 
+For the full Vivado transcript during import, add `--verbose`, for example
+`shiran import xpr vivado/design.xpr --reference-sources --dry-run --verbose`.
 Shiran removes the private project after success, failure or Ctrl+C.
 On a Vivado or inventory failure, a non-empty tool log is saved as
 `.shiran/import-*.log` in the **current directory**, even for a dry run.

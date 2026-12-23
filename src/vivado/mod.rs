@@ -6,6 +6,7 @@
 //! build directory is needed to reach any of the stopping points.
 
 mod catalogue;
+mod console;
 mod hardware;
 mod inspect;
 mod script;
@@ -27,6 +28,7 @@ use anyhow::bail;
 use anyhow::ensure;
 pub(crate) use catalogue::create_ip;
 pub(crate) use catalogue::list_ip;
+pub(crate) use console::enable_verbose;
 pub(crate) use hardware::JtagAction;
 pub(crate) use hardware::devices;
 pub(crate) use hardware::jtag;
@@ -325,12 +327,12 @@ fn launch_in<T>(
 	command.args(["-source", source]);
 
 	let limit = if matches!(mode, Mode::Hardware) { 300 } else { 12 * 3600 };
-	let execute = if matches!(mode, Mode::Import) {
-		process::execute_temporary
+	let retention = if matches!(mode, Mode::Import) {
+		process::Log::Temporary
 	} else {
-		process::execute
+		process::Log::Retained
 	};
-	let result = execute(command, dir, "vivado", Duration::from_secs(limit));
+	let result = console::run(command, dir, Duration::from_secs(limit), retention);
 	let actual = fs::read_to_string(dir.join("version.txt")).unwrap_or_default();
 	let stage = fs::read_to_string(dir.join("stage.txt")).unwrap_or_else(|_| "launch".into());
 	let diagnostic = || {
@@ -413,11 +415,7 @@ fn log_diagnostic(dir: &Path) -> Result<Option<String>>
 		while let Some(Ok(next)) = lines.peek() {
 			let text = String::from_utf8_lossy(next);
 			let text = text.trim_end();
-			if text.is_empty()
-				|| text
-					.split_once(':')
-					.is_some_and(|(label, _)| label.bytes().all(|c| c.is_ascii_alphabetic() || c == b' '))
-			{
+			if !console::continuation(text) {
 				break;
 			}
 			if message.len() + text.len() > 4096 {

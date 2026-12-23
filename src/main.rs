@@ -33,6 +33,10 @@ struct Cli
 	#[arg(long, global = true, default_value = "shiran.toml")]
 	manifest: PathBuf,
 
+	/// Stream the full Vivado transcript instead of progress, diagnostics and a warning count.
+	#[arg(short, long, global = true)]
+	verbose: bool,
+
 	#[command(subcommand)]
 	command: Command,
 }
@@ -401,6 +405,9 @@ fn licences() -> io::Result<()>
 
 fn run(cli: Cli) -> Result<()>
 {
+	if cli.verbose {
+		vivado::enable_verbose();
+	}
 	let action = match cli.command {
 		Command::Licences => {
 			// Closing a pager early is not a failed command.
