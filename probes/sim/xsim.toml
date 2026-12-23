@@ -1,0 +1,30 @@
+schema = 1
+name = "stepper"
+vivado = "2023.1"
+
+[simulation]
+simulators = ["xsim"]
+simulation_time = "100 ns"
+xsim_pass = "STEPPER_COMPLETE"
+
+[set.counter]
+library = "logic_lib"
+files = ["stepper.vhd", "step_pkg.vhd"]
+
+[set.bench]
+library = "bench"
+files = ["stepper_tb.vhd"]
+
+[test.vhdl]
+sources = ["@bench", "@counter"]
+top = "bench.stepper_tb"
+generics = { scenario = 0 }
+
+[set.sv_bench]
+library = "bench"
+files = ["mixed_tb.sv"]
+
+[test.mixed]
+sources = ["@sv_bench", "@counter"]
+top = "bench.mixed_tb"
+xsim_pass = "MIXED_COMPLETE"

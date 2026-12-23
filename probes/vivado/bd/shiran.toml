@@ -1,0 +1,28 @@
+schema = 1
+name = "zynq"
+vivado = "2023.1"
+
+[bd.soc]
+script = "soc.tcl"
+
+[target.board]
+part = "xc7z020clg400-1"
+top = "soc_wrapper"
+sources = []
+bd = ["soc"]
+constraints = ["led.xdc"]
+
+[domain.bare]
+target = "board"
+processor = "ps7_cortexa9_0"
+os = "standalone"
+
+[app.check]
+domain = "bare"
+sources = ["sw/main.c", "sw/delay.c"]
+include_dirs = ["sw/include"]
+
+[boot.service]
+app = "check"
+fsbl = true
+bitstream = true

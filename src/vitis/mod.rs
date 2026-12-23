@@ -1,0 +1,343 @@
+//! Generate a standalone software platform from this invocation's fixed XSA.
+//! Classic XSCT and Unified's Python API share no persistent workspace.
+
+mod app;
+mod boot;
+mod bsp;
+mod export;
+mod flash;
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+use anyhow::Context;
+use anyhow::Result;
+use anyhow::ensure;
+pub(crate) use flash::flash;
+pub(crate) use flash::flash_targets;
+
+use crate::manifest::Domain;
+use crate::manifest::Project;
+use crate::process;
+use crate::vivado;
+
+/// Inspect a newly exported target without creating a software domain.
+pub(crate) fn processors(
+	project: &Project,
+	target: Option<&str>,
+	profile: Option<&str>,
+	allow_negative_slack: bool,
+) -> Result<()>
+{
+	run(project, target, profile, allow_negative_slack, None, None).map(drop)
+}
+
+/// Generate the named domain, including the vendor's default BSP and Zynq
+/// FSBL. Never substitute another processor, profile or previously built XSA.
+pub(crate) fn platform(project: &Project, name: &str, allow_negative_slack: bool) -> Result<()>
+{
+	build_domain(project, name, allow_negative_slack, None).map(drop)
+}
+
+/// Build only the selected application, using its own freshly published BSP.
+pub(crate) fn application(project: &Project, name: &str, allow_negative_slack: bool) -> Result<()>
+{
+	build_application(project, name, allow_negative_slack, Product::Elf).map(drop)
+}
+
+/// Return the fresh directory containing BOOT.BIN and its platform. Never programme a board.
+pub(crate) fn boot(project: &Project, name: &str, allow_negative_slack: bool) -> Result<PathBuf>
+{
+	let image = project.boots.get(name).with_context(|| format!("unknown boot image '{name}'"))?;
+	ensure!(
+		image.fsbl && image.bitstream,
+		"boot '{name}' requires fsbl = true and bitstream = true"
+	);
+	println!("BOOT  {name} (application: {})", image.app);
+	build_application(project, &image.app, allow_negative_slack, Product::Boot)
+}
+
+enum Product
+{
+	Elf,
+	Boot,
+}
+
+fn build_application(project: &Project, name: &str, allow_negative_slack: bool, product: Product) -> Result<PathBuf>
+{
+	let app = project.apps.get(name).with_context(|| format!("unknown application '{name}'"))?;
+	let inputs = app::Inputs::resolve(&project.root, name, app).with_context(|| format!("app '{name}'"))?;
+	build_domain(project, &app.domain, allow_negative_slack, Some((inputs, product)))
+}
+
+fn build_domain(
+	project: &Project,
+	name: &str,
+	allow_negative_slack: bool,
+	inputs: Option<(app::Inputs, Product)>,
+) -> Result<PathBuf>
+{
+	let domain = project.domains.get(name).with_context(|| format!("unknown domain '{name}'"))?;
+	ensure!(
+		domain.os == "standalone",
+		"domain '{name}' requires os = \"standalone\""
+	);
+	ensure!(
+		matches!(domain.processor.as_str(), "ps7_cortexa9_0" | "ps7_cortexa9_1"),
+		"domain '{name}': expected a Zynq-7000 processor (ps7_cortexa9_0 or ps7_cortexa9_1)"
+	);
+	ensure!(
+		name.starts_with(|c: char| c.is_ascii_alphabetic())
+			&& !matches!(name.to_ascii_lowercase().as_str(), "boot" | "qemu" | "zynq_fsbl"),
+		"invalid or reserved Vitis domain name '{name}'"
+	);
+
+	// The default Zynq FSBL hands off on CPU0. An ELF for CPU1 alone
+	// doesn't provide the code needed to start the secondary core.
+	if matches!(inputs, Some((_, Product::Boot))) {
+		ensure!(
+			domain.processor == "ps7_cortexa9_0",
+			"boot requires ps7_cortexa9_0, not {}",
+			domain.processor
+		);
+	}
+	println!("DOMAIN  {name} (standalone, {})", domain.processor);
+	run(
+		project,
+		Some(&domain.target),
+		domain.profile.as_deref(),
+		allow_negative_slack,
+		Some((name, domain)),
+		inputs,
+	)
+}
+
+#[derive(Clone, Copy)]
+enum Adapter
+{
+	Classic,
+	Unified,
+}
+
+impl Adapter
+{
+	/// Match Vitis by release series. Vivado's exact pin can include a hotfix
+	/// suffix (2021.1_AR76780), while XSCT can add a patch number (2023.1.0).
+	fn select(pin: &str) -> Result<(Self, &str)>
+	{
+		let (year, rest) = pin.split_once('.').context("expected a year.release Vivado pin")?;
+		let minor = rest.split(['_', '.']).next().unwrap_or_default();
+		ensure!(
+			year.len() == 4 && minor.len() == 1 && matches!(minor, "1" | "2"),
+			"invalid Vivado release '{pin}' for Vitis"
+		);
+		let series = &pin[..year.len() + 1 + minor.len()];
+		let year: u16 = year.parse().context("invalid Vivado year")?;
+		ensure!(
+			year > 2019 || (year == 2019 && minor == "2"),
+			"legacy SDK/HDF is not supported"
+		);
+		let adapter = if year > 2023 || (year == 2023 && minor == "2") {
+			Self::Unified
+		} else {
+			Self::Classic
+		};
+		Ok((adapter, series))
+	}
+
+	fn launcher(self) -> Result<PathBuf>
+	{
+		let (binary, variable) = match self {
+			Self::Classic => ("xsct", "SHIRAN_XSCT"),
+			Self::Unified => ("vitis", "SHIRAN_VITIS"),
+		};
+		let suffix = if cfg!(windows) { ".bat" } else { "" };
+		let path = process::executable(&format!("{binary}{suffix}"), variable)?;
+		ensure!(path.is_file(), "{binary} launcher not found: {}", path.display());
+		Ok(path)
+	}
+
+	/// Only fixed arguments reach the launcher. All project-specific values
+	/// are data, never Tcl or Python source or interpolated shell arguments.
+	fn command(self, launcher: &Path, work: &Path, series: &str, selection: Option<(&str, &Domain)>)
+	-> Result<Command>
+	{
+		let mut command = Command::new(launcher);
+		match self {
+			Self::Classic => {
+				fs::write(work.join("shiran.tcl"), include_str!("classic.tcl"))?;
+				// Skip XSCT's display probe and automatic Xvfb setup for both stages.
+				command.args(["-nodisp", "shiran.tcl"]);
+			}
+			Self::Unified => {
+				fs::write(work.join("shiran.py"), include_str!("unified.py"))?;
+				command.env_remove("RDI_INSTALLVERSION").args(["-s", "shiran.py"]);
+			}
+		}
+		let (name, cpu) = selection.map_or(("", ""), |(name, domain)| (name, domain.processor.as_str()));
+		command
+			.current_dir(work)
+			.env("SHIRAN_EXPECTED_VITIS", series)
+			.env("SHIRAN_DOMAIN", name)
+			.env("SHIRAN_PROCESSOR", cpu);
+		Ok(command)
+	}
+}
+
+/// Resolve a companion utility from the same installation, not another
+/// release on PATH. Both Bootgen and Program Flash report the series in -help.
+fn companion(
+	launcher: &Path,
+	series: &str,
+	work: &Path,
+	binary: &str,
+	variable: &str,
+	name: &str,
+) -> Result<(PathBuf, String)>
+{
+	let file = if cfg!(windows) {
+		format!("{binary}.bat")
+	} else {
+		binary.to_owned()
+	};
+	let path = if std::env::var_os(variable).is_some() {
+		process::executable(&file, variable)?
+	} else {
+		launcher.with_file_name(file)
+	};
+	ensure!(path.is_file(), "{name} not found at {}; set {variable}", path.display());
+	let mut command = Command::new(&path);
+	command.arg("-help");
+	let help = process::configuration(command, work, binary)?;
+	let version = help
+		.split_once(&format!("{name} v"))
+		.and_then(|(_, rest)| rest.split_whitespace().next())
+		.with_context(|| format!("missing {name} release banner"))?;
+	ensure!(
+		matches_series(version, series),
+		"expected {name} {series}, found {version} at {}",
+		path.display()
+	);
+	println!("TOOL  {name} {version} ({})", path.display());
+	Ok((path, help))
+}
+
+/// XSCT and companion tools report a release series, sometimes with a patch number.
+fn matches_series(actual: &str, series: &str) -> bool
+{
+	actual == series
+		|| actual
+			.strip_prefix(series)
+			.and_then(|rest| rest.strip_prefix('.'))
+			.is_some_and(|patch| !patch.is_empty() && patch.bytes().all(|c| c.is_ascii_digit()))
+}
+
+fn run(
+	project: &Project,
+	target: Option<&str>,
+	profile: Option<&str>,
+	allow_negative_slack: bool,
+	selection: Option<(&str, &Domain)>,
+	inputs: Option<(app::Inputs, Product)>,
+) -> Result<PathBuf>
+{
+	let pin = project.vivado.as_deref().context("pin vivado to a release in the root manifest")?;
+	let (adapter, series) = Adapter::select(pin)?;
+	let launcher = adapter.launcher()?;
+	println!("TOOL  Vitis (required: {series}) ({})", launcher.display());
+
+	// Unified's SDT generator breaks on spaces. HSI also unpacks files
+	// beside the input. Keep both away from the retained hardware outputs.
+	let scratch = tempfile::Builder::new().prefix("shiran-vitis-").tempdir()?;
+	let work = scratch.path().canonicalize()?;
+	ensure!(
+		!work.to_string_lossy().contains(|c: char| c.is_whitespace() || "[]$;{}\"".contains(c)),
+		"Vitis needs a temporary directory without spaces or Tcl metacharacters; check TMPDIR or TEMP"
+	);
+	if let Some((name, domain)) = selection {
+		bsp::prepare(&work, adapter, &domain.bsp).with_context(|| format!("domain '{name}' BSP settings"))?;
+	}
+
+	// Resolve all requested tools before starting a potentially lengthy hardware build.
+	let bootgen = if matches!(inputs, Some((_, Product::Boot))) {
+		Some(boot::Bootgen::resolve(&launcher, series, &work)?)
+	} else {
+		None
+	};
+	let application = inputs.map(|(inputs, _)| inputs.prepare(&launcher)).transpose()?;
+	let mut command = adapter.command(&launcher, &work, series, selection)?;
+	command.env("SHIRAN_LINKER", if application.is_some() { "1" } else { "0" });
+	let dir = vivado::handoff(project, target, profile, allow_negative_slack)?;
+	fs::copy(dir.join("design.xsa"), work.join("design.xsa"))?;
+
+	let result = process::execute(command, &dir, "vitis", Duration::from_secs(3600));
+	let stage = if selection.is_some() { "platform" } else { "processors" };
+	let diagnostic = || format!("Vitis stage '{stage}'; see {}", dir.join("vitis.log").display());
+	let release = record(&work, "release.txt");
+	if let Ok(actual) = &release {
+		ensure!(
+			matches_series(actual, series),
+			"{}: expected Vitis {series}, found {actual}",
+			diagnostic()
+		);
+		println!("TOOL  Vitis {actual}");
+	}
+	result.with_context(diagnostic)?;
+	release.with_context(diagnostic)?;
+	verify(&work, &dir, adapter, selection, stage).with_context(diagnostic)?;
+
+	if let Some(application) = application {
+		application.linker_inputs(&work, &dir, adapter).with_context(diagnostic)?;
+		drop(scratch);
+		let elf = application.build(&dir, adapter).context("building application")?;
+		if let Some(tool) = bootgen {
+			tool.assemble(&dir, adapter, &elf)
+				.with_context(|| format!("boot image assembly; see {}", dir.join("bootgen.log").display()))?;
+		}
+	}
+	Ok(dir)
+}
+
+/// Read a small protocol record, not arbitrary console output. A launcher
+/// can return success without ever executing the embedded script.
+fn record(work: &Path, name: &str) -> Result<String>
+{
+	let path = work.join(name);
+	let size = path.metadata().with_context(|| format!("missing {name}"))?.len();
+	ensure!(size > 0 && size <= 64 * 1024, "invalid {name}");
+	Ok(fs::read_to_string(path)?.trim().to_owned())
+}
+
+fn verify(work: &Path, dir: &Path, adapter: Adapter, selection: Option<(&str, &Domain)>, stage: &str) -> Result<()>
+{
+	ensure!(record(work, "complete.txt")? == stage, "wrong Vitis completion record");
+	let names = record(work, "processors.txt")?;
+	let mut processors = BTreeSet::new();
+	for name in names.lines() {
+		ensure!(
+			!name.is_empty()
+				&& name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+				&& processors.insert(name),
+			"invalid or duplicate Vitis processor '{name}'"
+		);
+	}
+	ensure!(!processors.is_empty(), "no processors reported by Vitis");
+	for name in &processors {
+		println!("Processor: {name}");
+	}
+
+	if let Some((name, domain)) = selection {
+		ensure!(
+			processors.contains(domain.processor.as_str()),
+			"processor '{}' not found",
+			domain.processor
+		);
+		let platform = export::publish(work, dir, adapter, name, &domain.processor)?;
+		println!("Platform: {}", platform.display());
+	}
+	Ok(())
+}

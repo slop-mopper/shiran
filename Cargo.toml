@@ -1,0 +1,24 @@
+[package]
+name = "shiran"
+version = "0.1.0"
+edition = "2024"
+description = "Plan HDL compilation, run testbenches and build FPGA designs with Vivado"
+publish = false
+
+[dependencies]
+anyhow = "1"
+blake3 = { version = "1", features = ["pure"] }
+clap = { version = "4", features = ["derive"] }
+command-group = "5"
+glob = "0.3"
+roxmltree = { version = "0.21", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+sv-parser = "0.13.5"
+sv-parser-parser = "0.13.5"
+tempfile = "3"
+toml = "1"
+vhdl_syntax = "0.2"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[profile.release]
+strip = true

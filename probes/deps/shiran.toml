@@ -1,0 +1,24 @@
+schema = 1
+name = "dependency-probe"
+
+[set.engine]
+library = "engine"
+files = ["vhdl/rtl.vhd", "vhdl/leaf.vhd", "vhdl/dims.vhd"]
+
+[set.support]
+library = "support"
+files = [
+    "vhdl/config.vhd",
+    "vhdl/bench.vhd",
+    "vhdl/body.vhd",
+    "vhdl/shared.vhd",
+    "vhdl/shape.vhd",
+    "vhdl/selected.vhd",
+    "vhdl/sizes.vhd",
+]
+
+[test.binding]
+simulators = ["nvc", "ghdl"]
+sources = ["@support", "@engine"]
+top = "support.checked"
+simulation_time = "100 ns"

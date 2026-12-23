@@ -1,0 +1,19 @@
+[package]
+name = "shiran-dependency-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Keep the parser experiment and its lockfile separate from the CLI workspace.
+[workspace]
+
+[[test]]
+name = "front_ends"
+path = "probe.rs"
+
+[dev-dependencies]
+sv-parser = "=0.13.5"
+vhdl_syntax = "=0.2.0"
+
+[profile.dev]
+debug = 0

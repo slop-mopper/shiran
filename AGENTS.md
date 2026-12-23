@@ -6,9 +6,12 @@ target product, not a claim that every flow already works.
 
 ## Product scope
 
-- Start with AMD/Xilinx Vivado only. Support a broad range of releases. Vivado
-  **2021.1, 2023.1 and 2025.2** are the locally installed compatibility checks,
-  not an allowlist or a minimum version.
+- Start with AMD/Xilinx Vivado as the only FPGA build tool. Support a broad
+  range of releases. Vivado **2021.1, 2023.1 and 2025.2** are the locally
+  installed compatibility checks, not an allowlist or a minimum version.
+- Prioritise **both NVC and GHDL** for VHDL simulation. Neither should require
+  Vivado for ordinary VHDL tests. Support XSim as a secondary option for
+  pure-HDL testbenches, including mixed HDL, never for co-simulation.
 - Support HDL simulation and testbenches, synthesis, implementation and bitstream
   generation. Make each stage callable from the CLI with its prerequisites. A
   normal batch build or test must not require a GUI or interactive prompts.
@@ -30,10 +33,10 @@ target product, not a claim that every flow already works.
 - Rust co-simulation in the spirit of cocotb. Give testbenches strongly typed
   signals and compile-time names for the design hierarchy, rather than relying
   on dynamic attribute or string lookup.
-- Third-party simulator support.
+- Additional simulators beyond NVC, GHDL and XSim.
 
-Keep these separate from the initial Vivado work. Do not build a general plug-in
-framework in anticipation of them.
+Keep these separate from the initial build and simulation work. Do not build a
+general plug-in framework in anticipation of them.
 
 ## What belongs in version control
 
@@ -42,14 +45,24 @@ The acceptance test is a clean checkout: with the selected toolchain installed,
 SDK and Vitis project and workspace**. No previous GUI session, generated project
 or machine-specific state may be necessary.
 
-- Prefer one human-editable text manifest, with TOML as the starting candidate.
-  Keep configuration to at most a handful of files. Resolve project paths
-  relative to the manifest, not the caller's working directory. Keep local tool
-  installation paths out of shared configuration.
+- Keep small projects simple. Prefer one human-editable entry point with the
+  option to split large configurations by concern. TOML is the starting
+  candidate. Keep machine-local settings separate from shared configuration.
+- In the first release, infer HDL compile dependencies across source sets,
+  logical libraries and local path projects. Lists and globs select inputs;
+  manual compilation order is an opt-in exception. Support both `@name` and
+  `{ set = "name" }` references. Resolve paths from the owning project,
+  not the caller's working directory.
+- In the first release, make C and C++ standards, custom compiler and linker
+  arguments, and Vivado run settings (strategies and per-stage directives
+  such as `Explore`) configurable in the project. Preserve vendor defaults
+  for settings the project does not override.
+- Require at least one project-declared simulator to run a test. Do not
+  infer one from installed tools. The completion contract is still open.
 - Track design intent: HDL, constraints, testbenches, software sources and the
   inputs needed to recreate IP and block designs. Preserve meaningful ordering
-  such as HDL compile order. Avoid timestamps, absolute paths and unrelated
-  rewrites in exported text.
+  such as constraint precedence. Avoid timestamps, absolute paths and
+  unrelated rewrites in exported text.
 - Treat GUI editing as a round trip. Provide a way to capture edits as reviewable
   inputs and verify that a fresh batch build reproduces them. Never silently
   discard edits that exist only in the generated workspace.
@@ -95,6 +108,26 @@ or machine-specific state may be necessary.
   typed errors to panics for invalid input and tool failures. Explain vendor
   quirks and non-obvious invariants. Justify each `unsafe` block with a
   concrete `SAFETY:` comment.
+
+## Code readability
+
+Write code that people can read, debug and extend.
+
+- Organise Rust modules by responsibility. Group related files in subdirectories
+  and use submodules to separate distinct concerns. Keep implementation details
+  private and expose a small interface through the parent module. Avoid both a
+  flat `src/` directory and nesting that serves no purpose.
+- Give functions and variables concise, descriptive names. Use the surrounding
+  context to avoid repetition, not abbreviations a reader has to guess.
+- Document every public interface and public function. State what callers need
+  to know, including relevant constraints, side effects and failure modes.
+  Document private functions whose purpose or behaviour is not obvious.
+- Keep documentation direct and specific. Omit filler and avoid restating the
+  signature or narrating obvious code.
+- Separate logical steps in a function with blank lines. If a step is hard to
+  follow in isolation, extract a helper with a clear name.
+- Introduce each complex or non-obvious section with a short comment explaining
+  what it does and why it takes that approach.
 
 ## Verification
 

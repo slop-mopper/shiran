@@ -1,0 +1,13 @@
+# Copy this and read_id.vhd into the pinned CTU checkout (see README.md).
+schema = 1
+name = "ctu-can-fd"
+
+[set.rtl]
+library = "ctu_can_fd_rtl"
+files = ["src/**/*.vhd"]
+
+[test.core]
+top = "read_id"
+sources = ["read_id.vhd", "@rtl"]
+simulators = ["nvc", "ghdl"]
+simulation_time = "1 us"

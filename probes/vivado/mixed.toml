@@ -1,0 +1,38 @@
+schema = 1
+name = "mixed-divider"
+vivado = "2023.1"
+
+[set.divider]
+library = "logic_lib"
+files = ["divider.vhd", "widths.vhd"]
+
+[set.board]
+library = "board_lib"
+files = ["rtl/board.sv", "rtl/register.v", "rtl/settings.sv"]
+include_dirs = ["rtl/include"]
+defines = ["USE_OFFSET", "OFFSET=1"]
+
+[target.mixed]
+part = "xc7z020clg400-1"
+top = "board_lib.MixedBoard"
+sources = ["@board", "@divider"]
+constraints = ["pins.xdc", "clock.xdc"]
+parameters = { Bits = 12, Invert = false }
+profiles = ["small"]
+
+[profile.small]
+parameters = { Bits = 8, Invert = true }
+
+[target.verilog]
+part = "xc7z020clg400-1"
+top = "Counter"
+sources = ["rtl/counter.v"]
+constraints = ["pins.xdc", "clock.xdc"]
+parameters = { Bits = 11 }
+
+[target.reverse]
+part = "xc7z020clg400-1"
+top = "reverse_board"
+sources = ["rtl/reverse.vhd", "rtl/counter.v"]
+constraints = ["pins.xdc", "clock.xdc"]
+parameters = { BITS = 10 }

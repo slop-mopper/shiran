@@ -1,0 +1,17 @@
+# Build-only example. These pins are not a board configuration.
+schema = 1
+name = "debug"
+vivado = "2023.1"
+
+[ip.watcher]
+script = "watcher.tcl"
+
+[ip.panel]
+script = "panel.tcl"
+
+[target.board]
+part = "xc7z020clg400-1"
+top = "listen"
+sources = ["listen.v"]
+constraints = ["../clock.xdc", "../pins.xdc"]
+ip = ["watcher", "panel"]

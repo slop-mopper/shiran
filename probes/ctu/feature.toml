@@ -1,0 +1,53 @@
+# CTU's own standalone verification environment, not its VUnit or gate-level tops.
+schema = 1
+name = "ctu-features"
+
+[simulation]
+simulators = ["nvc"]
+simulation_time = "20 ms"
+wall_time = "120 s"
+
+[set.rtl]
+library = "ctu_can_fd_rtl"
+files = ["src/**/*.vhd"]
+
+[set.tb]
+library = "ctu_can_fd_tb"
+files = [
+    "test/main_tb/tb_top_simple_ctu_can_fd.vhd",
+    "test/main_tb/ctu_can_fd_vip.vhd",
+    "test/main_tb/feature_tests/*.vhd",
+    "test/main_tb/agents/**/*.vhd",
+    "test/main_tb/common/*.vhd",
+    "test/main_tb/contexts/*.vhd",
+    "test/main_tb/reference_test_data_sets/*.vhd",
+    "test/main_tb/pkg/can_fd_tb_register_map.vhd",
+    "test/main_tb/pkg/tb_communication_pkg.vhd",
+    "test/main_tb/pkg/tb_pli_conversion_pkg.vhd",
+    "test/main_tb/pkg/tb_prot_types_pkg.vhd",
+    "test/main_tb/pkg/tb_random_pkg.vhd",
+    "test/main_tb/pkg/tb_reg_map_defs_pkg.vhd",
+    "test/main_tb/pkg/tb_report_pkg.vhd",
+    "test/main_tb/pkg/tb_shared_vars_pkg.vhd",
+]
+
+[test.device_id]
+sources = ["@tb", "@rtl"]
+top = "ctu_can_fd_tb.tb_top_ctu_can_fd"
+generics = { test_name = "device_id" }
+
+[test.loopback]
+sources = ["@tb", "@rtl"]
+top = "ctu_can_fd_tb.tb_top_ctu_can_fd"
+
+# Allow time for the bench to observe a complete frame at the default 100 MHz clock.
+[test.loopback.generics]
+test_name = "mode_loopback"
+cfg_brp = 10
+cfg_prop = 7
+cfg_ph_1 = 8
+cfg_ph_2 = 4
+cfg_brp_fd = 2
+cfg_prop_fd = 7
+cfg_ph_1_fd = 8
+cfg_ph_2_fd = 4

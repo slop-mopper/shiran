@@ -1,0 +1,18 @@
+schema = 1
+name = "divider"
+vivado = "2023.1"
+
+[set.logic]
+library = "logic_lib"
+files = ["divider.vhd", "widths.vhd"]
+
+[target.board]
+part = "xc7z020clg400-1"
+top = "blinky"
+sources = ["blinky.vhd", "@logic"]
+constraints = ["pins.xdc", "clock.xdc"]
+parameters = { BITS = 12 }
+profiles = ["small"]
+
+[profile.small]
+parameters = { BITS = 8 }

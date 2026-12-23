@@ -1,0 +1,22 @@
+schema = 1
+name = "stepper"
+
+[simulation]
+simulators = ["nvc", "ghdl"]
+simulation_time = "100 ns"
+wall_time = "30 s"
+delta_cycles = 10000
+
+[set.counter]
+language = "vhdl-2008"
+library = "logic_lib"
+files = ["stepper.vhd", "step_pkg.vhd"]
+
+[set.bench]
+library = "bench"
+files = ["*_tb.vhd"]
+
+[test.vhdl]
+sources = ["@bench", { set = "counter" }]
+top = "bench.stepper_tb"
+generics = { scenario = 0 }
