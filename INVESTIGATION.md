@@ -1317,6 +1317,51 @@ failed bitstream DRC (`NSTD-1`, `UCIO-1`); no bitstream. Hold-only failure,
 invalid results and the other runner-side checks also have tool-double
 coverage. No attempt was made to run a timing-failing design on hardware.
 
+### Importing a saved Vivado project
+
+Linux, batch Vivado, managed projects created with Tcl. These are
+fixtures, not an import of a user's GUI checkout. The
+[command](README.md#import-a-vivado-project) needs the original sources
+and the release in the XPR product comment. It queries the open project
+rather than trying to interpret the rest of the XML.
+
+- On 2025.2 `open_project -read_only` allowed inventory but rejected
+  `write_ip_tcl` (Project 1-228). `save_project_as -exclude_run_results`
+  into private storage allowed IP and `write_bd_tcl -include_layout`
+  exports. A dry run under a path with spaces left the original file
+  inventory and contents unchanged, as did a reference import with BD
+  products already generated.
+- `create_ip_run` moved a standalone counter XCI from `DesignSrcs` to
+  `BlockSrcs`. Include that IP but do not count its out-of-context runs
+  as project alternatives. A 2025.2 fixture with six runs (main pair,
+  PS IP pair and counter pair) imported one BD and one standalone IP
+  without a multiple-run warning. A separate active `synth_alt` and
+  `impl_alt` pair warned about skipping `synth_1` and `impl_1`, retaining
+  `ExtraNetDelay_high` for placement. Ignore `STEPS.*.REPORTS` names:
+  those include the run name even without design overrides. An XDC
+  disabled for implementation left an incomplete candidate, not a
+  buildable manifest.
+- Vivado marked its own VHDL wrapper `IS_GENERATED=0`. Compare against
+  a fresh wrapper, ignoring leading comment headers. In a 2023.1 PS7
+  control Vivado reordered a component port after reopening. This was
+  conservatively flagged for review. Regenerating the fixture wrapper
+  in Vivado before import resolved the difference. Earlier PS7 fixtures
+  without external DDR and fixed I/O failed strict synthesis on generated
+  pin constraints. With those interfaces external, wrapper-top imports
+  synthesised on 2021.1_AR76780 and 2023.1.
+- On 2021.1_AR76780, 2023.1 and 2025.2 a VHDL `xczu3eg-sbva484-1-e`
+  fixture used an UltraScale+ PS block design, standalone counter IP,
+  XDC, `Performance_Explore` and `NoTimingRelaxation`. Moved copy-mode
+  projects passed `check` and fresh non-project synthesis with `bits=6`.
+  After the report-name fix, repeated imports matched the synthesised
+  manifests, source files, constraints and Tcl byte for byte.
+- On 2023.1 an exported mixed-language XPR imported in copy mode and
+  built through bitstream after moving the original sources and managed
+  project aside. It retained manual order, libraries, header search,
+  defines, parameters and both XDC files. This does not establish
+  equivalence to managed builds, UltraScale+ software support, Windows
+  compatibility or operation on a board.
+
 ### Standalone IP from exported Tcl
 
 Use one `write_ip_tcl` script per module, not a second VLNV/CONFIG

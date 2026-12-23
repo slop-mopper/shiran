@@ -4,7 +4,9 @@
 
 //! Deliver an editable project, not the temporary Vivado session that created it.
 
+mod import;
 mod inputs;
+mod inventory;
 
 use std::fs;
 use std::io;
@@ -14,6 +16,7 @@ use std::path::PathBuf;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::ensure;
+pub(crate) use import::import_xpr;
 pub(super) use inputs::stage_file;
 pub(super) use inputs::stage_hdl;
 use zip::ZipWriter;

@@ -42,6 +42,9 @@ enum Command
 {
 	#[command(flatten)]
 	Project(Action),
+	/// Migrate a saved vendor project without loading a Shiran manifest.
+	#[command(subcommand)]
+	Import(ImportAction),
 	/// Inspect tool locations without launching or installing anything.
 	#[command(subcommand)]
 	Tools(Tools),
@@ -89,6 +92,30 @@ struct Implementation
 	/// Continue with a warning for negative setup or hold slack. All other checks still apply.
 	#[arg(long = "allow-failed-timing-closure")]
 	allow_negative_slack: bool,
+}
+
+#[derive(Subcommand)]
+enum ImportAction
+{
+	/// Inspect or import only the active Vivado synthesis/implementation pair.
+	#[command(group(clap::ArgGroup::new("sources").required(true).args(["reference_sources", "copy_sources"])))]
+	Xpr
+	{
+		/// Saved project to open read-only with its matching Vivado release.
+		project: PathBuf,
+		/// Reference the original HDL, headers and constraints using relative paths.
+		#[arg(long)]
+		reference_sources: bool,
+		/// Copy the selected sources into the new project instead.
+		#[arg(long)]
+		copy_sources: bool,
+		/// Inspect and check a temporary candidate without publishing it.
+		#[arg(long)]
+		dry_run: bool,
+		/// New directory to create, relative to the current directory.
+		#[arg(long, required_unless_present = "dry_run")]
+		output: Option<PathBuf>,
+	},
 }
 
 #[derive(Subcommand)]
@@ -386,6 +413,9 @@ fn run(cli: Cli) -> Result<()>
 		Command::Tools(Tools::List) => {
 			let project = Project::load(&cli.manifest)?;
 			return tools::list(&project);
+		}
+		Command::Import(ImportAction::Xpr { project, copy_sources, dry_run, output, .. }) => {
+			return vivado::import_xpr(&project, copy_sources, dry_run, output.as_deref());
 		}
 		Command::Project(action) => action,
 	};

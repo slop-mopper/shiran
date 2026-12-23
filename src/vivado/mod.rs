@@ -34,6 +34,7 @@ pub(crate) use inspect::check;
 pub(crate) use inspect::preview;
 pub(crate) use upgrade::upgrade;
 pub(crate) use xpr::export_xpr;
+pub(crate) use xpr::import_xpr;
 
 use crate::manifest::Project;
 use crate::manifest::Target;

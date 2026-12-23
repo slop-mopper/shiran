@@ -34,6 +34,15 @@ target. Machine-local executable overrides, timing exceptions and
 programming choices are **not** manifest fields. The software adapter
 supports standalone Zynq-7000 with Vitis, not legacy SDK/HDF.
 
+[`shiran import xpr`](README.md#import-a-vivado-project) creates an ordinary
+schema 1 hardware project. It requires `--reference-sources` or
+`--copy-sources` and converts only the active synthesis/implementation
+pair into a single target. **Importing multiple run pairs is unsupported**:
+additional project runs are reported and skipped, not converted to profiles.
+Generated IP and BD settings are captured in exported Tcl in either mode.
+Vivado manual source management becomes `order = "explicit"`; otherwise
+normal dependency planning applies. The XPR itself is not a manifest input.
+
 A **target** is something to synthesise. A **test** is something to simulate.
 They can share groups of files called **source sets**. Neither requires the
 other. A VHDL test can run on NVC or GHDL without Vivado or a board.

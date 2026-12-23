@@ -10,6 +10,8 @@ mod catalogue;
 mod handoff;
 #[path = "vivado/hardware.rs"]
 mod hardware;
+#[path = "vivado/import.rs"]
+mod import;
 #[path = "vivado/platform.rs"]
 mod platform;
 #[path = "vivado/rtl.rs"]

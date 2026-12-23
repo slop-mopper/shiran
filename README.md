@@ -310,6 +310,67 @@ the new pin, including software where applicable. Synthesis alone does not
 verify timing, behaviour or software compatibility. Only use trusted,
 self-contained exports, as for a normal build.
 
+### Import a Vivado project
+
+Start with a **saved, trusted** GUI project and its sources, not just the
+`.xpr` file. Save your edits and close Vivado first. No existing Shiran
+manifest is needed. For example, to try a design alongside the original:
+
+```sh
+shiran import xpr vivado/design.xpr --reference-sources --dry-run
+shiran import xpr vivado/design.xpr --reference-sources --output trial
+shiran --manifest trial/shiran.toml plan --target design
+shiran --manifest trial/shiran.toml synth
+```
+
+**Choose exactly one source mode**, even for a dry run. There is no default.
+
+- `--reference-sources` uses relative paths back to the original HDL,
+  include directories and XDC. Changes there affect both projects. Keep
+  referenced sources, including any under `.srcs`, in place.
+- `--copy-sources` copies the selected files under `inputs/`, preserving
+  their relative layout. For example:
+  `shiran import xpr vivado/design.xpr --copy-sources --output migrated`.
+  Verilog headers follow the same literal-include restrictions as XPR
+  export below. This is not a recursive copy of the project or an archive
+  of arbitrary external files.
+
+`--dry-run` lists the selection and checks a temporary candidate without
+publishing it. Otherwise `--output` must be a **new directory** under an
+existing parent. Both modes run the Vivado release named in the XPR header
+(`SHIRAN_VIVADO`, `shiran.local.toml` beside the XPR, or `PATH`). Shiran
+opens the original read-only and uses a private project copy for IP and
+block-design export. It does not run synthesis, upgrade IP or write back
+to the XPR. Vendor failures can leave a temporary directory for diagnosis.
+
+**Multiple run pairs are unsupported.** Only the active implementation
+run and its active synthesis parent become a target. Shiran warns and
+names other project runs it skips. Out-of-context IP and block-design
+runs do not count as extra project runs. If the active runs do not match,
+select a consistent pair in Vivado and save before retrying.
+
+Review the generated `shiran.toml`, `ip/*.tcl` and `bd/*.tcl`. These are a
+one-time snapshot, not a link to GUI settings. The importer checks the
+hardware plan, not equivalence to managed synthesis. In particular:
+
+- The target uses the part, top, libraries, synthesis sources, supported
+  parameters, include paths, defines, ordered XDC, strategies and supported
+  step directives. Shiran reads VHDL as VHDL-2008. Check the bindings,
+  constraints and timing of a fresh build before switching over.
+- Only self-contained catalogue IP and block designs are supported.
+  Generated products are not source inputs. A matching generated VHDL
+  wrapper is regenerated; a differing wrapper needs review, even if the
+  difference is only vendor port ordering.
+- This imports **hardware**, not simulation filesets, software, board
+  presets or previous results. Check for files referenced from XDC, IP,
+  memory initialisation or other commands. Not every dependency or project
+  setting can be detected.
+- Detected gaps such as scoped constraints, custom IP repositories,
+  run hooks or unsupported parameter values require manual review. An
+  incomplete import exits non-zero and, unless dry-running, writes
+  `REVIEW.txt` and **`shiran.toml.incomplete`** instead of an active
+  manifest. Resolve the issues before renaming it and running `shiran check`.
+
 ### Share a standalone Vivado project
 
 ```sh

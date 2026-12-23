@@ -69,7 +69,7 @@ pub(in crate::vivado) fn stage_hdl(root: &Path, plan: &mut Plan) -> Result<()>
 /// Collect literal include candidates, not just tokens that survived macro
 /// expansion. Empty headers and files containing only definitions matter.
 /// Keep shadowed candidates in their own directories so Vivado chooses.
-fn stage_headers(source: &Path, copy: &Path, search: &[(PathBuf, PathBuf)]) -> Result<()>
+pub(super) fn stage_headers(source: &Path, copy: &Path, search: &[(PathBuf, PathBuf)]) -> Result<()>
 {
 	// A shared header may itself refer to a different source-local file
 	// in each compilation unit. Walk it again with that unit's search list.
