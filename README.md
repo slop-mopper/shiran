@@ -22,8 +22,9 @@ target/debug/shiran --manifest probes/deps/shiran.toml test --waves
 ```
 
 `sources` needs no simulator. The last command requires **both** NVC
-and GHDL. Install the selected tools on `PATH` or set
-`SHIRAN_NVC` and `SHIRAN_GHDL` to absolute executable paths. The runner
+and GHDL. Install the selected tools on `PATH`, use the
+[checkout's local settings](#local-toolchains), or set `SHIRAN_NVC` and
+`SHIRAN_GHDL` to absolute executable paths. The runner
 prints the resolved paths and versions. It never substitutes another tool.
 
 Shiran is licensed under the [Mozilla Public License 2.0](LICENSE).
@@ -35,6 +36,69 @@ No manifest, network connection or sidecar files are needed to print them.
 For a larger opt-in test, [run CTU CAN FD](probes/ctu/README.md) on a
 pinned external checkout. The [Ibex probe](probes/ibex/README.md) uses
 Verilator directly, not shiran.
+
+## Local toolchains
+
+Keep installation paths in **`shiran.local.toml` beside `shiran.toml`**.
+This file is optional. Add `shiran.local.toml` to your project's `.gitignore`
+as in this repository. Keep the release pin and design settings in the
+tracked manifest. Two checkouts can use different installations without
+changing your shell or sharing a user-wide configuration.
+
+```toml
+# shiran.local.toml
+[vivado."2023.1"]
+path = "/opt/Xilinx/Vivado/2023.1"
+# Optional if Vitis is beside Vivado:
+vitis = "/opt/Xilinx/Vitis/2023.1"
+
+[vivado."2025.2"]
+path = "/opt/AMD/2025.2/Vivado"
+
+[simulators]
+nvc = "/usr/local/bin/nvc"
+ghdl = "/usr/local/bin/ghdl"
+```
+
+- Use absolute **installation directories** containing `bin` for Vivado
+  and Vitis, and absolute **executable paths** for NVC and GHDL.
+  Match the exact release key, including any suffix, e.g. `2021.1_AR76780`.
+- An explicit `SHIRAN_*` launcher override wins, then the matching local
+  setting, then `PATH`. For Vitis, Shiran looks beside the selected Vivado
+  before trying `PATH` (both `Vivado/RELEASE` and `RELEASE/Vivado` layouts).
+  An explicit broken choice fails rather than falling back. XSim, Bootgen,
+  Program Flash and ARM drivers retain their installation-relative lookup
+  rules. `upgrade` selects the old and new entries independently.
+- For a release-specific workaround add, for example,
+  `env.LIBRARY_PATH = "/path/to/startup/objects"` inside that release's table.
+  Values are literal strings, not shell commands. They override inherited
+  variables for that release's vendor children, including software tools,
+  not for Shiran, NVC or GHDL. `SHIRAN_*` names are reserved. Only use
+  trusted settings: the file can select executables and change their environment.
+- `--manifest` resolves the local file beside the actual root manifest,
+  even for differently named manifests. Fragments, dependencies and the
+  caller's working directory do not supply additional settings. `sources`,
+  `check` and `plan` ignore this file.
+
+```sh
+shiran tools discover              # no project needed
+shiran tools discover /opt/Xilinx  # give one or more installation roots
+shiran tools list                  # configured releases and resolved launchers
+shiran doctor                      # check the project, then probe its tools
+```
+
+`discover` lists candidate executables on `PATH` and under common or
+specified installation roots. It does not execute candidates, infer a
+version from a directory name, write configuration or select a default.
+`list` shows paths without launching anything; unavailable optional tools
+are informational.
+
+`doctor` runs the root project checks and probes the required tools, not
+every installation listed in the local file. It checks simulator banners,
+the exact Vivado version, required XSim launchers, the Vitis interpreter
+and series, the ARM drivers and Bootgen as applicable. It uses temporary
+storage and retains diagnostic logs on probe failure. It does not build,
+test licence checkout, connect to a board or verify hardware drivers.
 
 ## Project file
 
@@ -175,7 +239,7 @@ block design scripts are executable Tcl.
 
 - Pin `vivado = "2023.1"` at the root, matching Vivado's `version -short`
   **exactly**, including any patch suffix such as `2021.1_AR76780`.
-  Set `SHIRAN_VIVADO` to the absolute launcher path to override `PATH`.
+  Set `SHIRAN_VIVADO` to the absolute launcher path to override local settings and `PATH`.
   A mismatch stops before loading the design. On Linux, optional
   `SHIRAN_VIVADO_LD_PRELOAD` and `SHIRAN_VIVADO_LD_LIBRARY_PATH` set the
   corresponding loader variables for the child only. Keep these and
@@ -981,7 +1045,7 @@ shiran --manifest probes/sim/xsim.toml test vhdl
 ```
 
 Choose the installation with `SHIRAN_VIVADO` (absolute path to `vivado`
-or `vivado.bat`) or `PATH`. Shiran checks the full Vivado release, then
+or `vivado.bat`), `shiran.local.toml` or `PATH`. Shiran checks the full Vivado release, then
 uses `xvhdl` and/or `xvlog`, `xelab` and `xsim` from that same directory.
 Selecting only NVC or GHDL does not check for Vivado. No FPGA part or GUI
 is needed.

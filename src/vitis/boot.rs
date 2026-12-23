@@ -9,8 +9,6 @@ use std::io::Read;
 use std::io::Seek;
 use std::io::SeekFrom;
 use std::path::Path;
-use std::path::PathBuf;
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::Context;
@@ -19,6 +17,7 @@ use anyhow::ensure;
 
 use super::Adapter;
 use crate::process;
+use crate::tools::Launcher;
 
 // Use fixed names: the BIF is vendor syntax, not a quoting mechanism for
 // arbitrary paths. `image:` is a reserved token in some Bootgen releases.
@@ -32,17 +31,17 @@ const BIF: &str = "the_ROM_image: {
 /// A release-checked launcher, resolved before starting hardware synthesis.
 pub(super) struct Bootgen
 {
-	path: PathBuf,
+	tool: Launcher,
 }
 
 impl Bootgen
 {
 	/// Look beside XSCT or Vitis unless the user selected another absolute
 	/// path. `-version` is not portable; `-help` prints the release banner.
-	pub(super) fn resolve(launcher: &Path, series: &str, work: &Path) -> Result<Self>
+	pub(super) fn resolve(launcher: &Launcher, series: &str, work: &Path) -> Result<Self>
 	{
-		let (path, _) = super::companion(launcher, series, work, "bootgen", "SHIRAN_BOOTGEN", "Bootgen")?;
-		Ok(Self { path })
+		let (tool, _) = super::companion(launcher, series, work, "bootgen", "SHIRAN_BOOTGEN", "Bootgen")?;
+		Ok(Self { tool })
 	}
 
 	/// Bootgen must not see previous outputs. Stage under the same build
@@ -63,7 +62,7 @@ impl Bootgen
 		fs::write(dir.join("boot.bif"), BIF)?;
 		fs::write(work.join("boot.bif"), BIF)?;
 
-		let mut command = Command::new(&self.path);
+		let mut command = self.tool.command();
 		command.current_dir(work).args(["-arch", "zynq", "-image", "boot.bif", "-o", "BOOT.BIN"]);
 		process::execute(command, dir, "bootgen", Duration::from_secs(300))?;
 

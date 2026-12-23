@@ -1,6 +1,7 @@
 # Rust build output (keep Cargo.lock for the CLI)
 target/
 .shiran/
+shiran.local.toml
 **/*.rs.bk
 
 # Vivado and XSim generated projects, runs and diagnostics

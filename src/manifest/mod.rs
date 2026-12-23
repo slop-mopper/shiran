@@ -21,6 +21,8 @@ use serde::Deserialize;
 pub(crate) struct Project
 {
 	pub root: PathBuf,
+	/// Set once for tool operations on the root only. Never merged from dependencies.
+	pub local: crate::tools::Local,
 	pub vivado: Option<String>,
 	pub profiles: BTreeMap<String, Profile>,
 	ips: BTreeMap<String, Export>,

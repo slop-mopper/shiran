@@ -48,6 +48,13 @@ sequence. Infer dependencies across files, sets, logical libraries and
 local projects before invoking the build tool or simulator. Explicit
 ordering is an exception, not a prerequisite for using globs.
 
+**Local toolchains:** an optional, ignored `shiran.local.toml` beside the
+root manifest maps exact Vivado pins to installations and can locate NVC
+and GHDL. It is not a fragment: do not add it to `include`. Only the root
+checkout's file is read. It cannot change the project's required release,
+select a simulator or add design inputs. See [local toolchains](README.md#local-toolchains)
+for the separate file format and override order.
+
 **Implemented build settings:** use optional overrides on the object
 being built, not machine-local configuration:
 
@@ -555,9 +562,8 @@ batch would invent one. The same applies to source sets and project roots.
 ## Design requirements and remaining limits
 
 The following are design requirements, not additional accepted keys.
-Windows path behaviour still needs native testing. Machine-local tool
-overrides currently use environment variables, not a second configuration
-file. Persistent analysis reuse covers NVC and GHDL, not XSim.
+Windows path behaviour still needs native testing. Persistent analysis
+reuse covers NVC and GHDL, not XSim.
 
 1. **Names.** `name` identifies the project; table keys identify objects
    within their kind. Reject unknown fields, duplicate identities, dangling

@@ -38,6 +38,9 @@ fn licence_spellings_work_without_a_project_or_tools()
 	assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
+#[path = "plan/tools.rs"]
+mod tools;
+
 struct Project(TempDir);
 
 impl Project

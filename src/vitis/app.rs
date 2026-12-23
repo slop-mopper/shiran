@@ -13,7 +13,6 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::Context;
@@ -25,6 +24,7 @@ use options::Options;
 use super::Adapter;
 use crate::manifest::Application;
 use crate::process;
+use crate::tools::Launcher;
 
 const LIMIT: Duration = Duration::from_secs(300);
 const CPU: &[&str] = &["-mcpu=cortex-a9", "-mfpu=vfpv3", "-mfloat-abi=hard"];
@@ -101,12 +101,13 @@ impl Inputs
 
 	/// Look beside this release's launcher, not on PATH where a different
 	/// installation may be active. Unified also ships a shared sibling `gnu`.
-	pub(super) fn prepare(self, launcher: &Path) -> Result<Compiler>
+	pub(super) fn prepare(self, launcher: &Launcher) -> Result<Compiler>
 	{
-		let gcc = if std::env::var_os("SHIRAN_ARM_GCC").is_some() {
-			process::executable("arm-none-eabi-gcc", "SHIRAN_ARM_GCC")?
-		} else {
-			let root = launcher.parent().and_then(Path::parent).context("invalid Vitis launcher path")?;
+		let gcc = || -> Result<PathBuf> {
+			if std::env::var_os("SHIRAN_ARM_GCC").is_some() {
+				return process::executable("arm-none-eabi-gcc", "SHIRAN_ARM_GCC", None);
+			}
+			let root = launcher.path.parent().and_then(Path::parent).context("invalid Vitis launcher path")?;
 			let relative = if cfg!(windows) {
 				"gnu/aarch32/nt/gcc-arm-none-eabi/bin/arm-none-eabi-gcc.exe"
 			} else {
@@ -119,32 +120,33 @@ impl Inputs
 			{
 				candidate = parent.join(relative);
 			}
-			candidate
+			Ok(candidate)
 		};
+
 		let mut drivers = BTreeMap::new();
 		for (language, _) in &self.sources {
 			if drivers.contains_key(language) {
 				continue;
 			}
 			let (driver, variable) = match language {
-				Language::C => (gcc.clone(), "SHIRAN_ARM_GCC"),
+				Language::C => (gcc()?, "SHIRAN_ARM_GCC"),
 				Language::Cpp => {
 					let binary = format!("arm-none-eabi-g++{}", std::env::consts::EXE_SUFFIX);
 					let variable = "SHIRAN_ARM_GXX";
 					let path = if std::env::var_os(variable).is_some() {
-						process::executable(&binary, variable)?
+						process::executable(&binary, variable, None)?
 					} else {
-						gcc.with_file_name(binary)
+						gcc()?.with_file_name(binary)
 					};
 					(path, variable)
 				}
 			};
 			ensure!(
-				driver.is_file(),
+				process::runnable(&driver),
 				"ARM compiler not found at {}; set {variable} to this Vitis release's driver",
 				driver.display()
 			);
-			drivers.insert(*language, driver);
+			drivers.insert(*language, launcher.companion(driver));
 		}
 		Ok(Compiler { drivers, inputs: self })
 	}
@@ -153,13 +155,14 @@ impl Inputs
 /// A single application paired with the compiler selected for this run.
 pub(super) struct Compiler
 {
-	drivers: BTreeMap<Language, PathBuf>,
+	drivers: BTreeMap<Language, Launcher>,
 	inputs: Inputs,
 }
 
 impl Compiler
 {
-	fn check_drivers(&self, dir: &Path) -> Result<()>
+	/// Query the selected drivers and reject non-bare-metal targets.
+	pub(super) fn check_drivers(&self, dir: &Path) -> Result<()>
 	{
 		for (language, driver) in &self.drivers {
 			let tool = match language {
@@ -167,12 +170,12 @@ impl Compiler
 				Language::Cpp => "arm-gxx",
 			};
 			let command = |option: &str| {
-				let mut command = Command::new(driver);
+				let mut command = driver.command();
 				command.arg(option);
 				command
 			};
 			let version = process::version(command("--version"), dir, tool)?;
-			println!("TOOL  {version} ({})", driver.display());
+			println!("TOOL  {version} ({})", driver.path.display());
 			let machine = process::configuration(command("-dumpmachine"), dir, tool)?;
 			ensure!(
 				matches!(machine.trim(), "arm-xilinx-eabi" | "arm-none-eabi"),
@@ -227,7 +230,7 @@ impl Compiler
 			.get(&Language::Cpp)
 			.or_else(|| self.drivers.get(&Language::C))
 			.context("no application compiler")?;
-		let mut link = Command::new(driver);
+		let mut link = driver.command();
 		link.arg("-specs=./Xilinx.spec").args(CPU).args(["-T", "./lscript.ld", "-L"]).arg(library);
 		for (index, (language, source)) in self.inputs.sources.iter().enumerate() {
 			// Index by declaration, not basename: two directories may both
@@ -239,7 +242,7 @@ impl Compiler
 				if *language == Language::C { "CC" } else { "CXX" },
 				source.display()
 			);
-			let mut compile = Command::new(&self.drivers[language]);
+			let mut compile = self.drivers[language].command();
 			compile.arg("-c").args(CPU).args(["-x", language.name()]);
 			compile.args(self.inputs.options.standard(*language));
 			if matches!(adapter, Adapter::Unified) {

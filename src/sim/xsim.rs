@@ -12,7 +12,6 @@ use std::io::BufReader;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
-use std::time::Duration;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -24,6 +23,7 @@ use crate::plan::File;
 use crate::plan::Language;
 use crate::plan::Top;
 use crate::process;
+use crate::tools::Launcher;
 
 /// Check only selected XSim runs. Report text is compared as data, not Tcl.
 pub(super) fn validate(options: &Options) -> Result<()>
@@ -56,10 +56,8 @@ fn sibling(vivado: &Path, name: &str) -> PathBuf
 
 /// Resolve only the compilers needed by the selected XSim jobs, all
 /// beside the same Vivado launcher rather than independently on PATH.
-pub(super) fn resolve(jobs: &[Job<'_>]) -> Result<PathBuf>
+pub(super) fn check(jobs: &[Job<'_>], vivado: &Launcher, expected: &str, dir: &Path) -> Result<()>
 {
-	let binary = if cfg!(windows) { "vivado.bat" } else { "vivado" };
-	let vivado = process::executable(binary, "SHIRAN_VIVADO")?;
 	let mut tools = BTreeSet::from(["xelab", "xsim"]);
 	for job in jobs.iter().filter(|job| job.tools.contains(&super::Backend::Xsim)) {
 		for file in &job.plan.files {
@@ -71,39 +69,11 @@ pub(super) fn resolve(jobs: &[Job<'_>]) -> Result<PathBuf>
 		}
 	}
 	for name in tools {
-		let path = sibling(&vivado, name);
-		ensure!(path.is_file(), "missing XSim launcher: {}", path.display());
+		let path = sibling(&vivado.path, name);
+		ensure!(process::runnable(&path), "missing XSim launcher: {}", path.display());
 	}
-	Ok(vivado)
-}
-
-/// XSim's --version omits patch suffixes such as _AR76780. The adjacent
-/// Vivado launcher reports the full release before any analysis is started.
-pub(super) fn check_release(vivado: &Path, expected: &str, dir: &Path) -> Result<()>
-{
-	let mut command = Command::new(vivado);
-	command.arg("-version");
-	let banner = process::capture(command, dir, "xsim-version", Duration::from_secs(30))?;
-	let actual = banner
-		.lines()
-		.find_map(|line| {
-			let mut words = line.split_whitespace();
-			if words.next()?.eq_ignore_ascii_case("vivado") {
-				return words.next()?.strip_prefix('v');
-			}
-			None
-		})
-		.with_context(|| {
-			format!(
-				"cannot identify Vivado release; see {}",
-				dir.join("xsim-version.log").display()
-			)
-		})?;
-	println!("TOOL  XSim {actual} ({})", sibling(vivado, "xsim").display());
-	ensure!(
-		actual == expected,
-		"expected Vivado {expected} for XSim, found {actual}"
-	);
+	vivado.check_vivado(expected, dir, "xsim-version")?;
+	println!("TOOL  XSim {expected} ({})", sibling(&vivado.path, "xsim").display());
 	Ok(())
 }
 
@@ -178,7 +148,7 @@ fn verilog_input(command: &mut Command, file: &File, index: usize, cwd: &Path) -
 
 /// Preserve even interleaved explicit plans. Batch adjacent VHDL files,
 /// but give each Verilog compilation unit its own preprocessor and options.
-fn analyse(job: &Job<'_>, vivado: &Path, cwd: &Path, work: &Path) -> Result<()>
+fn analyse(job: &Job<'_>, vivado: &Launcher, cwd: &Path, work: &Path) -> Result<()>
 {
 	let files = &job.plan.files;
 	let mut libraries = BTreeSet::new();
@@ -197,10 +167,10 @@ fn analyse(job: &Job<'_>, vivado: &Path, cwd: &Path, work: &Path) -> Result<()>
 			if cwd != work {
 				fs::write(cwd.join(&name), text)?;
 			}
-			command = Command::new(sibling(vivado, "xvhdl"));
+			command = vivado.companion(sibling(&vivado.path, "xvhdl")).command();
 			command.arg("--prj").arg(name);
 		} else {
-			command = Command::new(sibling(vivado, "xvlog"));
+			command = vivado.companion(sibling(&vivado.path, "xvlog")).command();
 			command.arg("--work").arg(&file.library);
 			if file.language == Language::SystemVerilog {
 				command.arg("--sv");
@@ -227,7 +197,7 @@ fn analyse(job: &Job<'_>, vivado: &Path, cwd: &Path, work: &Path) -> Result<()>
 
 /// Rebuild privately. No XSim library or elaborated snapshot is restored
 /// from another directory, even when the HDL analysis plan is identical.
-pub(super) fn run(job: &Job<'_>, vivado: &Path, work: &Path, waves: bool) -> Result<()>
+pub(super) fn run(job: &Job<'_>, vivado: &Launcher, work: &Path, waves: bool) -> Result<()>
 {
 	let limit = job.options.wall;
 	fs::create_dir(work)?;
@@ -237,7 +207,7 @@ pub(super) fn run(job: &Job<'_>, vivado: &Path, work: &Path, waves: bool) -> Res
 	let cwd = scratch.as_ref().map_or(work, |dir| dir.path());
 	analyse(job, vivado, cwd, work)?;
 
-	let mut elaborate = Command::new(sibling(vivado, "xelab"));
+	let mut elaborate = vivado.companion(sibling(&vivado.path, "xelab")).command();
 	elaborate.current_dir(cwd).args(["--snapshot", "shiran_sim"]);
 	if job.plan.has_verilog() {
 		// Mixed-language and cross-library module binding happens here.
@@ -257,7 +227,7 @@ pub(super) fn run(job: &Job<'_>, vivado: &Path, work: &Path, waves: bool) -> Res
 	elaborate.arg(format!("{}.{}", job.plan.library, job.plan.unit));
 	process::execute(elaborate, work, "elaborate", limit)?;
 
-	let mut simulate = Command::new(sibling(vivado, "xsim"));
+	let mut simulate = vivado.companion(sibling(&vivado.path, "xsim")).command();
 	simulate.current_dir(cwd).args([
 		"shiran_sim",
 		"--onerror",

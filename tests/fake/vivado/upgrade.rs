@@ -132,6 +132,37 @@ fn output_dir(project: &Project) -> PathBuf
 }
 
 #[test]
+fn local_upgrade_uses_independent_installations_and_environments()
+{
+	let (project, mut command) = setup(PROJECT);
+	let root = project.0.path();
+	for (directory, tool) in [("classic", "old tool"), ("unified", "new tool")] {
+		let name = format!("{directory}/bin/vivado");
+		let wrapper = format!(
+			"#!/bin/sh\nset -eu\ntest \"$LOCAL_RELEASE\" = '{directory}'\nexec \"$(dirname \"$0\")/../../{tool}\" \"$@\"\n"
+		);
+		project.write(&name, &wrapper);
+		fs::set_permissions(root.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+	}
+	project.write(
+		"shiran.local.toml",
+		&format!(
+			r#"
+[vivado."2021.1_AR76780"]
+path = '{0}/classic'
+env.LOCAL_RELEASE = 'classic'
+[vivado."2025.2"]
+path = '{0}/unified'
+env.LOCAL_RELEASE = 'unified'
+"#,
+			root.display()
+		),
+	);
+	command.env_remove("SHIRAN_VIVADO").env_remove("SHIRAN_VIVADO_UPGRADE");
+	assert!(success(command.args(ARGS).output().unwrap()).contains("PASS  board"));
+}
+
+#[test]
 fn upgrade_reconstructs_copies_and_synthesises_candidates_before_review()
 {
 	let (project, mut command) = setup(PROJECT);

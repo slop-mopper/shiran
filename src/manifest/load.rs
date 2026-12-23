@@ -37,9 +37,11 @@ struct Loader
 impl Project
 {
 	/// Load a complete project, rejecting cycles and conflicting definitions.
-	pub fn load(manifest: &Path) -> Result<Rc<Self>>
+	pub fn load(manifest: &Path) -> Result<Self>
 	{
-		Loader::default().load(manifest)
+		// Only dependencies can be shared after dropping the loader's cache.
+		let project = Loader::default().load(manifest)?;
+		Rc::into_inner(project).context("unexpected shared root project")
 	}
 }
 
@@ -100,6 +102,7 @@ impl Loader
 
 		let mut project = Project {
 			root: root.to_owned(),
+			local: Default::default(),
 			vivado,
 			profiles: BTreeMap::new(),
 			ips: BTreeMap::new(),

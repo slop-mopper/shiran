@@ -20,13 +20,13 @@ use anyhow::ensure;
 use super::Goal;
 use super::Mode;
 use super::launch_in;
-use super::launcher;
 use super::script;
 use super::session_result;
 use super::verify_file;
 use crate::manifest::Exports;
 use crate::manifest::Project;
 use crate::manifest::Target;
+use crate::tools::Launcher;
 
 /// Compare release series, not vendor hotfix labels. Both sessions still
 /// have to match the full version string, including any suffix.
@@ -88,7 +88,8 @@ fn migrate(
 	target: &Target,
 	old: &str,
 	new: &str,
-	tool: &Path,
+	original_tool: &Launcher,
+	tool: &Launcher,
 	exports: &Exports<'_>,
 ) -> Result<Option<String>>
 {
@@ -106,19 +107,12 @@ fn migrate(
 	writeln!(driver, "set native {}", script::path_word(native.path())?)?;
 	script::export_lists(&mut driver, exports)?;
 	driver.push_str(include_str!("reconstruct.tcl"));
-	let copies = launch_in(
-		&original,
-		&launcher("SHIRAN_VIVADO")?,
-		old,
-		Mode::Batch,
-		driver,
-		|dir| {
-			if let Some(warning) = session_result(dir, "reconstruct")? {
-				bail!("{warning}");
-			}
-			inputs(target, |kind, name| native_input(dir, native.path(), kind, name))
-		},
-	)
+	let copies = launch_in(&original, original_tool, old, Mode::Batch, driver, |dir| {
+		if let Some(warning) = session_result(dir, "reconstruct")? {
+			bail!("{warning}");
+		}
+		inputs(target, |kind, name| native_input(dir, native.path(), kind, name))
+	})
 	.context("reconstructing the pinned design")?;
 
 	let mut driver = script::setup(target, new)?;
@@ -168,10 +162,11 @@ pub(crate) fn upgrade(project: &Project, target: Option<&str>, profile: Option<&
 		target.part,
 		profile.unwrap_or("none")
 	);
-	let tool = launcher("SHIRAN_VIVADO_UPGRADE")?;
+	let tool = project.local.vivado(new, true)?;
 	let dir = workspace.keep();
 	let warning = if native {
-		migrate(&dir, target, old, new, &tool, &exports)?
+		let original = project.local.vivado(old, false)?;
+		migrate(&dir, target, old, new, &original, &tool, &exports)?
 	} else {
 		None
 	};

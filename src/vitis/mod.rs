@@ -27,6 +27,8 @@ pub(crate) use flash::flash_targets;
 use crate::manifest::Domain;
 use crate::manifest::Project;
 use crate::process;
+use crate::tools::Launcher;
+use crate::tools::Local;
 use crate::vivado;
 
 /// Inspect a newly exported target without creating a software domain.
@@ -237,24 +239,31 @@ impl Adapter
 		Ok((adapter, series))
 	}
 
-	fn launcher(self) -> Result<PathBuf>
+	fn launcher(self, project: &Project) -> Result<Launcher>
 	{
-		let (binary, variable) = match self {
-			Self::Classic => ("xsct", "SHIRAN_XSCT"),
-			Self::Unified => ("vitis", "SHIRAN_VITIS"),
-		};
-		let suffix = if cfg!(windows) { ".bat" } else { "" };
-		let path = process::executable(&format!("{binary}{suffix}"), variable)?;
-		ensure!(path.is_file(), "{binary} launcher not found: {}", path.display());
-		Ok(path)
+		let pin = project.vivado.as_deref().context("missing Vivado pin")?;
+		self.resolve(&project.local, pin)
+	}
+
+	fn resolve(self, local: &Local, pin: &str) -> Result<Launcher>
+	{
+		match self {
+			Self::Classic => local.vitis(pin, "xsct", "SHIRAN_XSCT"),
+			Self::Unified => local.vitis(pin, "vitis", "SHIRAN_VITIS"),
+		}
 	}
 
 	/// Only fixed arguments reach the launcher. All project-specific values
 	/// are data, never Tcl or Python source or interpolated shell arguments.
-	fn command(self, launcher: &Path, work: &Path, series: &str, selection: Option<(&str, &Domain)>)
-	-> Result<Command>
+	fn command(
+		self,
+		launcher: &Launcher,
+		work: &Path,
+		series: &str,
+		selection: Option<(&str, &Domain)>,
+	) -> Result<Command>
 	{
-		let mut command = Command::new(launcher);
+		let mut command = launcher.command();
 		match self {
 			Self::Classic => {
 				fs::write(work.join("shiran.tcl"), include_str!("classic.tcl"))?;
@@ -276,16 +285,64 @@ impl Adapter
 	}
 }
 
+/// Locate the launcher for this release's API without running it.
+pub(crate) fn launcher(local: &Local, pin: &str) -> Result<Launcher>
+{
+	Adapter::select(pin)?.0.resolve(local, pin)
+}
+
+/// Check the software tools required by declared domains, apps and boot images.
+/// Record versions from inside the vendor interpreter, not a wrapper exit code.
+pub(crate) fn doctor(project: &Project, work: &Path) -> Result<()>
+{
+	let (adapter, series, _) = settings(project, None)?;
+	let launcher = adapter.launcher(project)?;
+	check_work(work)?;
+	let mut command = launcher.command();
+	match adapter {
+		Adapter::Classic => {
+			fs::write(
+				work.join("version.tcl"),
+				"set f [open release.txt w]\nputs $f [lindex [version] 1]\nclose $f\nexit\n",
+			)?;
+			command.args(["-nodisp", "version.tcl"]);
+		}
+		Adapter::Unified => {
+			fs::write(
+				work.join("version.py"),
+				"import os\nwith open('release.txt', 'w') as f:\n    f.write(os.environ['RDI_INSTALLVERSION'])\n",
+			)?;
+			command.env_remove("RDI_INSTALLVERSION").args(["-s", "version.py"]);
+		}
+	}
+	process::execute(command, work, "vitis-version", Duration::from_secs(120))?;
+	let actual = record(work, "release.txt")?;
+	ensure!(
+		matches_series(&actual, series),
+		"expected Vitis {series}, found {actual}"
+	);
+	println!("TOOL  Vitis {actual} ({})", launcher.path.display());
+	if !project.boots.is_empty() {
+		boot::Bootgen::resolve(&launcher, series, work)?;
+	}
+	for (name, application) in &project.apps {
+		app::Inputs::resolve(&project.root, name, application)?
+			.prepare(&launcher)?
+			.check_drivers(work)?;
+	}
+	Ok(())
+}
+
 /// Resolve a companion utility from the same installation, not another
 /// release on PATH. Both Bootgen and Program Flash report the series in -help.
 fn companion(
-	launcher: &Path,
+	launcher: &Launcher,
 	series: &str,
 	work: &Path,
 	binary: &str,
 	variable: &str,
 	name: &str,
-) -> Result<(PathBuf, String)>
+) -> Result<(Launcher, String)>
 {
 	let file = if cfg!(windows) {
 		format!("{binary}.bat")
@@ -293,12 +350,18 @@ fn companion(
 		binary.to_owned()
 	};
 	let path = if std::env::var_os(variable).is_some() {
-		process::executable(&file, variable)?
+		process::executable(&file, variable, None)?
 	} else {
-		launcher.with_file_name(file)
+		launcher.path.with_file_name(file)
 	};
-	ensure!(path.is_file(), "{name} not found at {}; set {variable}", path.display());
-	let mut command = Command::new(&path);
+	ensure!(
+		process::runnable(&path),
+		"{name} not found at {}; set {variable}",
+		path.display()
+	);
+	let tool = launcher.companion(path);
+	let path = &tool.path;
+	let mut command = tool.command();
 	command.arg("-help");
 	let help = process::configuration(command, work, binary)?;
 	let version = help
@@ -311,7 +374,7 @@ fn companion(
 		path.display()
 	);
 	println!("TOOL  {name} {version} ({})", path.display());
-	Ok((path, help))
+	Ok((tool, help))
 }
 
 /// XSCT and companion tools report a release series, sometimes with a patch number.
@@ -338,6 +401,15 @@ fn settings<'a>(project: &'a Project, selection: Option<(&str, &Domain)>) -> Res
 	Ok((adapter, series, data))
 }
 
+fn check_work(work: &Path) -> Result<()>
+{
+	ensure!(
+		!work.to_string_lossy().contains(|c: char| c.is_whitespace() || "[]$;{}\"".contains(c)),
+		"Vitis needs a temporary directory without spaces or Tcl metacharacters; check TMPDIR or TEMP"
+	);
+	Ok(())
+}
+
 fn run(
 	project: &Project,
 	target: Option<&str>,
@@ -348,17 +420,14 @@ fn run(
 ) -> Result<PathBuf>
 {
 	let (adapter, series, bsp) = settings(project, selection)?;
-	let launcher = adapter.launcher()?;
-	println!("TOOL  Vitis (required: {series}) ({})", launcher.display());
+	let launcher = adapter.launcher(project)?;
+	println!("TOOL  Vitis (required: {series}) ({})", launcher.path.display());
 
 	// Unified's SDT generator breaks on spaces. HSI also unpacks files
 	// beside the input. Keep both away from the retained hardware outputs.
 	let scratch = tempfile::Builder::new().prefix("shiran-vitis-").tempdir()?;
 	let work = scratch.path().canonicalize()?;
-	ensure!(
-		!work.to_string_lossy().contains(|c: char| c.is_whitespace() || "[]$;{}\"".contains(c)),
-		"Vitis needs a temporary directory without spaces or Tcl metacharacters; check TMPDIR or TEMP"
-	);
+	check_work(&work)?;
 	if !bsp.is_empty() {
 		fs::write(work.join("bsp.txt"), bsp)?;
 	}

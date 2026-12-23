@@ -19,7 +19,6 @@ use std::io::BufReader;
 use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::Context;
@@ -39,6 +38,7 @@ pub(crate) use xpr::export_xpr;
 use crate::manifest::Project;
 use crate::manifest::Target;
 use crate::process;
+use crate::tools::Launcher;
 
 /// Last stage to run. Each invocation builds its prerequisites from source.
 #[derive(Clone, Copy, PartialEq)]
@@ -241,12 +241,6 @@ enum Mode
 	Editor(Editor),
 }
 
-fn launcher(variable: &str) -> Result<PathBuf>
-{
-	let binary = if cfg!(windows) { "vivado.bat" } else { "vivado" };
-	process::executable(binary, variable)
-}
-
 /// Use the same release check and launcher environment for every mode.
 /// Validate the session-specific evidence before reporting success.
 fn launch<T>(
@@ -257,7 +251,7 @@ fn launch<T>(
 	verify: impl FnOnce(&Path) -> Result<T>,
 ) -> Result<T>
 {
-	let executable = launcher("SHIRAN_VIVADO")?;
+	let executable = project.local.vivado(release, false)?;
 	let output = project.root.join(".shiran");
 	fs::create_dir_all(&output)?;
 	let prefix = match mode {
@@ -284,7 +278,7 @@ fn launch<T>(
 /// within a single invocation, without changing the parent's environment.
 fn launch_in<T>(
 	dir: &Path,
-	executable: &Path,
+	executable: &Launcher,
 	release: &str,
 	mode: Mode,
 	script: String,
@@ -308,11 +302,14 @@ fn launch_in<T>(
 		}
 	};
 	status(format!("Artefacts: {}", dir.display()));
-	status(format!("TOOL  Vivado (required: {release}) ({})", executable.display()));
+	status(format!(
+		"TOOL  Vivado (required: {release}) ({})",
+		executable.path.display()
+	));
 
 	// Only fixed arguments reach the launcher. Paths and design settings
 	// are Tcl data, not shell arguments, even when using vivado.bat.
-	let mut command = Command::new(executable);
+	let mut command = executable.vivado_command();
 	match mode {
 		Mode::Batch | Mode::Catalogue | Mode::Hardware => {
 			command.args(["-mode", "batch", "-notrace", "-nojournal", "-nolog"])
@@ -321,11 +318,6 @@ fn launch_in<T>(
 		Mode::Editor(_) | Mode::Debug => command.args(["-mode", "gui", "-notrace", "-nojournal", "-log", log]),
 	};
 	command.args(["-source", source]);
-	for variable in ["LD_PRELOAD", "LD_LIBRARY_PATH"] {
-		if let Some(value) = std::env::var_os(format!("SHIRAN_VIVADO_{variable}")) {
-			command.env(variable, value);
-		}
-	}
 
 	let limit = if matches!(mode, Mode::Hardware) { 300 } else { 12 * 3600 };
 	let result = process::execute(command, dir, "vivado", Duration::from_secs(limit));

@@ -5,10 +5,7 @@
 //! Keep dialect and command-line differences at the tool boundary.
 
 use std::path::Path;
-use std::path::PathBuf;
 use std::process::Command;
-
-use anyhow::Result;
 
 use super::Job;
 use super::Simulator;
@@ -23,17 +20,6 @@ impl Simulator
 			Self::Nvc => "nvc",
 			Self::Ghdl => "ghdl",
 		}
-	}
-
-	/// An explicit machine-local executable takes precedence over PATH.
-	pub(super) fn executable(self) -> Result<PathBuf>
-	{
-		let variable = match self {
-			Self::Nvc => "SHIRAN_NVC",
-			Self::Ghdl => "SHIRAN_GHDL",
-		};
-		let binary = format!("{}{}", self.name(), std::env::consts::EXE_SUFFIX);
-		crate::process::executable(&binary, variable)
 	}
 
 	fn stage(self, executable: &Path, library: &str, stage: &str) -> Command

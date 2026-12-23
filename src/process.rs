@@ -57,17 +57,20 @@ pub(crate) fn check_server(server: &str) -> Result<()>
 	Ok(())
 }
 
-/// Resolve an explicit machine-local path or search PATH before changing
-/// directory. Preserve launcher symlinks: argv[0] can select the backend.
-pub(crate) fn executable(binary: &str, variable: &str) -> Result<PathBuf>
+/// Resolve an override, a project-local choice or PATH, in that order.
+/// Never silently skip a broken explicit choice or resolve launcher symlinks.
+pub(crate) fn executable(binary: &str, variable: &str, configured: Option<&Path>) -> Result<PathBuf>
 {
-	if let Some(value) = std::env::var_os(variable) {
-		let path = PathBuf::from(value);
+	let explicit = std::env::var_os(variable)
+		.map(|value| (variable, PathBuf::from(value)))
+		.or_else(|| configured.map(|path| ("shiran.local.toml", path.to_owned())));
+	if let Some((origin, path)) = explicit {
 		ensure!(
 			path.is_absolute(),
-			"{variable} must be an absolute path: {}",
+			"{origin} must be an absolute path: {}",
 			path.display()
 		);
+		ensure!(runnable(&path), "{origin}: {binary} not executable: {}", path.display());
 		return Ok(path);
 	}
 
@@ -76,19 +79,27 @@ pub(crate) fn executable(binary: &str, variable: &str) -> Result<PathBuf>
 			continue;
 		}
 		let candidate = directory.join(binary);
-		if !candidate.is_file() {
-			continue;
+		if runnable(&candidate) {
+			return Ok(std::path::absolute(candidate)?);
 		}
-		#[cfg(unix)]
-		{
-			use std::os::unix::fs::PermissionsExt;
-			if candidate.metadata()?.permissions().mode() & 0o111 == 0 {
-				continue;
-			}
-		}
-		return Ok(std::path::absolute(candidate)?);
 	}
 	bail!("{binary} not found on PATH; set {variable} to its absolute path")
+}
+
+/// Check for an executable file, not whether the host can actually launch it.
+pub(crate) fn runnable(path: &Path) -> bool
+{
+	let Ok(metadata) = path.metadata() else {
+		return false;
+	};
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::PermissionsExt;
+		if metadata.permissions().mode() & 0o111 == 0 {
+			return false;
+		}
+	}
+	metadata.is_file()
 }
 
 /// Keep the full version banner on disk and show its first line in the plan.
@@ -152,7 +163,7 @@ fn run(mut command: Command, dir: &Path, stage: &str, limit: Duration, stream: &
 		.stdout(output.try_clone()?)
 		.stderr(output)
 		.group_spawn()
-		.with_context(|| format!("starting {stage}: {command:?}"))?;
+		.with_context(|| format!("starting {stage}: {:?}", command.get_program()))?;
 
 	let mut buffer = [0; 8192];
 	loop {

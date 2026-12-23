@@ -14,7 +14,6 @@ mod xsim;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -25,6 +24,7 @@ use crate::manifest::Project;
 use crate::plan;
 use crate::plan::Plan;
 use crate::process;
+use crate::tools::Launcher;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Simulator
@@ -143,6 +143,48 @@ pub(crate) fn preview(project: &Project, name: &str, filter: Option<&str>) -> Re
 	Ok(())
 }
 
+/// Check installed simulators without analysing HDL. Return whether this also
+/// checked the project's Vivado release for XSim.
+pub(crate) fn doctor(project: &Project, dir: &Path) -> Result<bool>
+{
+	if project.tests.is_empty() {
+		return Ok(false);
+	}
+	let jobs = jobs(project, None, None)?;
+	Ok(resolve(project, &jobs, dir)?.contains_key(&Backend::Xsim))
+}
+
+fn resolve(project: &Project, jobs: &[Job<'_>], dir: &Path) -> Result<BTreeMap<Backend, Launcher>>
+{
+	let mut tools = BTreeMap::new();
+	for job in jobs {
+		for &tool in &job.tools {
+			println!("PLAN  {} [{}]", job.name, tool.name());
+			if let std::collections::btree_map::Entry::Vacant(slot) = tools.entry(tool) {
+				let launcher = match tool {
+					Backend::Standalone(tool) => project.local.simulator(tool.name())?,
+					Backend::Xsim => {
+						let pin = project.vivado.as_deref().context("missing Vivado pin")?;
+						let launcher = project.local.vivado(pin, false)?;
+						xsim::check(jobs, &launcher, pin, dir)?;
+						launcher
+					}
+				};
+				slot.insert(launcher);
+			}
+		}
+	}
+	for (backend, launcher) in &tools {
+		if let Backend::Standalone(tool) = backend {
+			let mut command = launcher.command();
+			command.arg("--version");
+			let version = process::version(command, dir, tool.name())?;
+			println!("TOOL  {} ({})", version, launcher.path.display());
+		}
+	}
+	Ok(tools)
+}
+
 /// Plan the requested tests and run every selected pair. Keep artefacts in a
 /// fresh directory even on failure, so a previous run cannot supply a pass.
 pub(crate) fn run(project: &Project, name: Option<&str>, filter: Option<&str>, waves: bool, cache: bool) -> Result<()>
@@ -153,35 +195,11 @@ pub(crate) fn run(project: &Project, name: Option<&str>, filter: Option<&str>, w
 	let dir = tempfile::Builder::new().prefix("run-").tempdir_in(&output)?.keep();
 	println!("Artefacts: {}", dir.display());
 
-	let mut tools = BTreeMap::new();
-	for job in &jobs {
-		for &tool in &job.tools {
-			println!("PLAN  {} [{}]", job.name, tool.name());
-			if let std::collections::btree_map::Entry::Vacant(slot) = tools.entry(tool) {
-				slot.insert(match tool {
-					Backend::Standalone(tool) => tool.executable()?,
-					Backend::Xsim => xsim::resolve(&jobs)?,
-				});
-			}
-		}
-	}
+	let tools = resolve(project, &jobs, &dir)?;
 	let mut caches = BTreeMap::new();
-	for (backend, executable) in &tools {
-		let Backend::Standalone(tool) = backend else {
-			xsim::check_release(
-				executable,
-				project.vivado.as_deref().context("missing Vivado pin")?,
-				&dir,
-			)?;
-			continue;
-		};
-		let mut command = Command::new(executable);
-		command.arg("--version");
-		let version = process::version(command, &dir, tool.name())?;
-		println!("TOOL  {} ({})", version, executable.display());
-
-		if cache {
-			match cache::Cache::open(*tool, executable, &output, &dir) {
+	for (backend, launcher) in &tools {
+		if cache && let Backend::Standalone(tool) = backend {
+			match cache::Cache::open(*tool, &launcher.path, &output, &dir) {
 				Ok(cache) => {
 					caches.insert(*tool, cache);
 				}
@@ -219,7 +237,7 @@ pub(crate) fn run(project: &Project, name: Option<&str>, filter: Option<&str>, w
 fn run_one<'a>(
 	job: &'a Job<'_>,
 	backend: Backend,
-	executable: &Path,
+	launcher: &Launcher,
 	work: &Path,
 	waves: bool,
 	analyses: &mut analysis::Analyses<'a>,
@@ -227,6 +245,7 @@ fn run_one<'a>(
 {
 	let waveform = match backend {
 		Backend::Standalone(tool) => {
+			let executable = &launcher.path;
 			analyses.prepare(job, tool, executable, work)?;
 
 			let limit = job.options.wall;
@@ -240,7 +259,7 @@ fn run_one<'a>(
 			"trace.vcd"
 		}
 		Backend::Xsim => {
-			xsim::run(job, executable, work, waves)?;
+			xsim::run(job, launcher, work, waves)?;
 			"trace.wdb"
 		}
 	};

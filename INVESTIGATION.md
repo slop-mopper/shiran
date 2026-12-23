@@ -108,6 +108,34 @@ six source inputs were unchanged. No hardware was programmed or booted.
   ILA/VIO or QSPI operation. The XSim success marker cannot disambiguate a
   subsequent `finish(1)`. Do not use these fixture results as board sign-off.
 
+## Checkout-local tool selection
+
+On Linux, `tools discover /opt/vivado` found all three Vivado launchers
+without executing them. With the project in a path containing spaces, a
+copied debug executable and no `SHIRAN_*` launcher overrides, `doctor` on
+copies of the PS7 manifest selected the following tools using only the
+Vivado installation directory from `shiran.local.toml`:
+
+| Vivado | Vitis interpreter release | Bootgen | ARM GCC |
+| --- | --- | --- | --- |
+| 2021.1_AR76780 | XSCT 2021.1 | 2021.1 | 10.2.0 |
+| 2023.1 | XSCT 2023.1.0 | 2023.1 | 12.2.0 |
+| 2025.2 | Unified 2025.2 | 2025.2 | 13.3.0 |
+
+These were version checks, not cross-release reconstruction of the
+2023.1 BD. They created no `.shiran` output. A separate `boot service`
+on the matching 2023.1 fixture produced `BOOT.BIN` without changing the
+seven checked inputs, including the local file. Bootgen warned of partition
+range overlaps involving the bitstream. This was an assembly check only,
+not validation of the memory map or a physical boot.
+
+A single local file with all three entries selected the right XSim
+siblings for `test mixed --waves` on each release. The 2025.2 entry alone
+set `LIBRARY_PATH` for the linker workaround below. Each test passed and
+produced a non-empty WDB. The same file selected NVC 1.23.1 and GHDL 6.0.0
+for the VHDL example with their directories off `PATH`. Windows remains
+untested. See [local toolchains](README.md#local-toolchains).
+
 ## Linux musl and third-party licences
 
 The earlier GNU static PIE had no dynamic dependencies, but its link map

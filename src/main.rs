@@ -9,6 +9,7 @@ mod manifest;
 mod plan;
 mod process;
 mod sim;
+mod tools;
 mod vitis;
 mod vivado;
 
@@ -41,9 +42,24 @@ enum Command
 {
 	#[command(flatten)]
 	Project(Action),
+	/// Inspect tool locations without launching or installing anything.
+	#[command(subcommand)]
+	Tools(Tools),
 	/// Print Shiran's licence and third-party notices without loading a project.
 	#[command(visible_aliases = ["licence", "licenses", "license"])]
 	Licences,
+}
+
+#[derive(Subcommand)]
+enum Tools
+{
+	/// Show project-local installations and effective launcher paths.
+	List,
+	/// Look for candidates under ROOTs (default: common installation locations) and on PATH.
+	Discover
+	{
+		roots: Vec<PathBuf>
+	},
 }
 
 #[derive(clap::Args)]
@@ -188,6 +204,8 @@ impl Jtag
 #[derive(Subcommand)]
 enum Action
 {
+	/// Probe the tools required by the root project, without building or connecting to hardware.
+	Doctor,
 	/// Check root targets, enabled profiles, tests and software selections without running tools.
 	Check,
 	/// Preview one effective configuration without running tools or creating artefacts.
@@ -195,7 +213,7 @@ enum Action
 	/// Prepare IP and block design upgrades for review and verify by clean synthesis. Never edit inputs.
 	Upgrade
 	{
-		/// Exact newer Vivado release (SHIRAN_VIVADO_UPGRADE or PATH).
+		/// Exact newer Vivado release (SHIRAN_VIVADO_UPGRADE, local installation or PATH).
 		#[arg(long)]
 		vivado: String,
 		#[command(flatten)]
@@ -364,11 +382,21 @@ fn run(cli: Cli) -> Result<()>
 				result => Ok(result?),
 			};
 		}
+		Command::Tools(Tools::Discover { roots }) => return tools::discover(roots),
+		Command::Tools(Tools::List) => {
+			let project = Project::load(&cli.manifest)?;
+			return tools::list(&project);
+		}
 		Command::Project(action) => action,
 	};
-	let project = Project::load(&cli.manifest)?;
+	let mut project = Project::load(&cli.manifest)?;
+	// Keep tracked inputs inspectable even when the local file needs repair.
+	if !matches!(action, Action::Sources { .. } | Action::Check | Action::Plan(_)) {
+		project.local = tools::Local::load(&project.root)?;
+	}
 
 	match action {
+		Action::Doctor => tools::doctor(&project),
 		Action::Check => inspect::check(&project),
 		Action::Plan(selection) => selection.show(&project),
 		Action::Ip(IpAction::List { filter, target }) => {

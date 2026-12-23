@@ -6,8 +6,6 @@
 
 use std::fs;
 use std::path::Path;
-use std::path::PathBuf;
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::Context;
@@ -17,6 +15,7 @@ use anyhow::ensure;
 use super::Adapter;
 use crate::manifest::Project;
 use crate::process;
+use crate::tools::Launcher;
 
 /// Show the vendor's names, which are distinct from Vivado Hardware Manager names.
 pub(crate) fn flash_targets(project: &Project, server: &str) -> Result<()>
@@ -73,7 +72,7 @@ pub(crate) fn flash(
 		return Ok(());
 	}
 
-	let mut command = Command::new(&tool.path);
+	let mut command = tool.launcher.command();
 	command
 		.args(["-f", "BOOT.BIN", "-fsbl"])
 		.arg(format!("board/sw/{}", tool.adapter.fsbl()))
@@ -87,7 +86,7 @@ pub(crate) fn flash(
 
 struct Programmer
 {
-	path: PathBuf,
+	launcher: Launcher,
 	adapter: Adapter,
 	url: String,
 }
@@ -100,8 +99,8 @@ impl Programmer
 		let pin = project.vivado.as_deref().context("pin vivado to a release in the root manifest")?;
 		let (adapter, series) = Adapter::select(pin)?;
 		let work = tempfile::tempdir()?;
-		let (path, help) = super::companion(
-			&adapter.launcher()?,
+		let (launcher, help) = super::companion(
+			&adapter.launcher(project)?,
 			series,
 			work.path(),
 			"program_flash",
@@ -116,12 +115,12 @@ impl Programmer
 				"program_flash does not advertise {option}"
 			);
 		}
-		Ok(Self { path, adapter, url: format!("tcp:{server}") })
+		Ok(Self { launcher, adapter, url: format!("tcp:{server}") })
 	}
 
 	fn targets(&self, dir: &Path) -> Result<String>
 	{
-		let mut command = Command::new(&self.path);
+		let mut command = self.launcher.command();
 		command.args(["-jtagtargets", "-url", &self.url]);
 		process::capture(command, dir, "flash-targets", Duration::from_secs(60))
 	}
