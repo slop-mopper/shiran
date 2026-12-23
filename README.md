@@ -23,7 +23,7 @@ target/debug/shiran --manifest probes/deps/shiran.toml test --waves
 
 `sources` needs no simulator. The last command requires **both** NVC
 and GHDL. Install the selected tools on `PATH`, use the
-[checkout's local settings](#local-toolchains), or set `SHIRAN_NVC` and
+[machine settings](#local-toolchains), or set `SHIRAN_NVC` and
 `SHIRAN_GHDL` to absolute executable paths. The runner
 prints the resolved paths and versions. It never substitutes another tool.
 
@@ -39,14 +39,23 @@ Verilator directly, not shiran.
 
 ## Local toolchains
 
-Keep installation paths in **`shiran.local.toml` beside `shiran.toml`**.
-This file is optional. Add `shiran.local.toml` to your project's `.gitignore`
-as in this repository. Keep the release pin and design settings in the
-tracked manifest. Two checkouts can use different installations without
-changing your shell or sharing a user-wide configuration.
+Put installation paths and Vivado workarounds in **one per-user file** to
+reuse them across projects, including when importing an XPR before you have
+a Shiran manifest:
+
+- Linux: `$XDG_CONFIG_HOME/shiran/config.toml`, or
+  `~/.config/shiran/config.toml` if `XDG_CONFIG_HOME` is unset, empty or
+  relative.
+- Windows: `%APPDATA%\shiran\config.toml`.
+
+For checkout-specific settings, use **`shiran.local.toml`** beside the
+root manifest (beside the saved `.xpr` for `import xpr`). Add it to your
+project's `.gitignore`. Both files are optional, use the same format and
+are never created or rewritten by Shiran. The release pin and design
+settings stay in the tracked manifest.
 
 ```toml
-# shiran.local.toml
+# Example per-user config.toml
 [vivado."2023.1"]
 path = "/opt/Xilinx/Vivado/2023.1"
 # Optional if Vitis is beside Vivado:
@@ -54,47 +63,65 @@ vitis = "/opt/Xilinx/Vitis/2023.1"
 
 [vivado."2025.2"]
 path = "/opt/AMD/2025.2/Vivado"
+# Only if this installation needs a workaround:
+# env.LIBRARY_PATH = "/path/to/startup/objects"
 
 [simulators]
 nvc = "/usr/local/bin/nvc"
 ghdl = "/usr/local/bin/ghdl"
 ```
 
+Shiran resolves each path and environment variable separately. A checkout
+can override just one variable while inheriting the installation path and
+other workarounds for the same release:
+
+```toml
+# shiran.local.toml
+[vivado."2025.2".env]
+LIBRARY_PATH = "/path/to/alternative/startup/objects"
+```
+
 - Use absolute **installation directories** containing `bin` for Vivado
   and Vitis, and absolute **executable paths** for NVC and GHDL.
   Match the exact release key, including any suffix, e.g. `2021.1_AR76780`.
-- An explicit `SHIRAN_*` launcher override wins, then the matching local
-  setting, then `PATH`. For Vitis, Shiran looks beside the selected Vivado
-  before trying `PATH` (both `Vivado/RELEASE` and `RELEASE/Vivado` layouts).
+- An explicit `SHIRAN_*` launcher override wins, then the checkout
+  setting, then the per-user setting, then `PATH`. For Vitis, Shiran
+  looks beside the selected Vivado before trying `PATH` (both
+  `Vivado/RELEASE` and `RELEASE/Vivado` layouts).
   An explicit broken choice fails rather than falling back. XSim, Bootgen,
   Program Flash and ARM drivers retain their installation-relative lookup
   rules. `upgrade` selects the old and new entries independently.
-- For a release-specific workaround add, for example,
-  `env.LIBRARY_PATH = "/path/to/startup/objects"` inside that release's table.
-  Values are literal strings, not shell commands. They override inherited
-  variables for that release's vendor children, including software tools,
-  not for Shiran, NVC or GHDL. `SHIRAN_*` names are reserved. Only use
-  trusted settings: the file can select executables and change their environment.
-- `--manifest` resolves the local file beside the actual root manifest,
+- You can set `env` without specifying `path`. Values are literal strings,
+  not shell commands. They override inherited variables for that release's
+  vendor children, including software tools, not for Shiran, NVC or GHDL.
+  `SHIRAN_*` names are reserved. Only use
+  trusted files: either can select executables and change their environment.
+  `SHIRAN_VIVADO_LD_PRELOAD` and `SHIRAN_VIVADO_LD_LIBRARY_PATH` override
+  the corresponding `env` entries for Vivado itself.
+- `--manifest` resolves the checkout file beside the actual root manifest,
   even for differently named manifests. Fragments, dependencies and the
-  caller's working directory do not supply additional settings. `sources`,
-  `check` and `plan` ignore this file.
+  caller's working directory do not supply additional settings.
+  `sources`, `check`, `plan` and `tools discover` ignore both files.
+- Use `--no-global-config` to skip the per-user file, even if it is
+  malformed. Checkout settings and explicit environment overrides still apply.
 
 ```sh
 shiran tools discover              # no project needed
 shiran tools discover /opt/Xilinx  # give one or more installation roots
 shiran tools list                  # configured releases and resolved launchers
 shiran doctor                      # check the project, then probe its tools
+shiran --no-global-config doctor   # compare without per-user defaults
 ```
 
 `discover` lists candidate executables on `PATH` and under common or
 specified installation roots. It does not execute candidates, infer a
 version from a directory name, write configuration or select a default.
 `list` shows paths without launching anything; unavailable optional tools
-are informational.
+are informational. `list` and `doctor` identify the sources of the
+settings they report. They show environment names, not their values.
 
 `doctor` runs the root project checks and probes the required tools, not
-every installation listed in the local file. It checks simulator banners,
+every configured installation. It checks simulator banners,
 the exact Vivado version, required XSim launchers, the Vitis interpreter
 and series, the ARM drivers and Bootgen as applicable. It uses temporary
 storage and retains diagnostic logs on probe failure. It does not build,
@@ -344,7 +371,8 @@ shiran --manifest trial/shiran.toml synth
 `--dry-run` lists the selection and checks a temporary candidate without
 publishing it. Otherwise `--output` must be a **new directory** under an
 existing parent. Both modes run the Vivado release named in the XPR header
-(`SHIRAN_VIVADO`, `shiran.local.toml` beside the XPR, or `PATH`). Shiran
+(`SHIRAN_VIVADO`, `shiran.local.toml` beside the XPR, the
+[per-user configuration](#local-toolchains), or `PATH`). Shiran
 opens the original read-only and uses a private project copy for IP and
 block-design export. Even in a dry run, it validates and saves each block
 design **in the copy** before exporting Tcl. It does not run synthesis,
@@ -1134,7 +1162,8 @@ shiran --manifest probes/sim/xsim.toml test vhdl
 ```
 
 Choose the installation with `SHIRAN_VIVADO` (absolute path to `vivado`
-or `vivado.bat`), `shiran.local.toml` or `PATH`. Shiran checks the full Vivado release, then
+or `vivado.bat`), [machine settings](#local-toolchains) or `PATH`.
+Shiran checks the full Vivado release, then
 uses `xvhdl` and/or `xvlog`, `xelab` and `xsim` from that same directory.
 Selecting only NVC or GHDL does not check for Vivado. No FPGA part or GUI
 is needed.

@@ -27,6 +27,9 @@ fn fixture() -> Project
 set -eu
 test "$*" = '-mode batch -notrace -nojournal -nolog -source build.tcl'
 case "$MODE" in
+    configured)
+        test "$FROM_USER" = 'global only'
+        test "$REPLACED" = "$EXPECTED" ;;
     startup)
         echo "launcher: missing shared library" >&2
         exit 127 ;;
@@ -114,6 +117,40 @@ fn import(project: &Project, mode: &str) -> Command
 		.env("MODE", mode)
 		.args(["import", "xpr", INPUT]);
 	cmd
+}
+
+#[test]
+fn import_uses_global_defaults_without_a_manifest_and_overlays_only_the_xpr_directory()
+{
+	let project = fixture();
+	let root = project.0.path();
+	fs::remove_file(root.join("shiran.toml")).unwrap();
+	fs::remove_file(root.join("gui/shiran.local.toml")).unwrap();
+	project.write("shiran.local.toml", "invalid caller = true");
+	project.write(
+		"user/shiran/config.toml",
+		&format!(
+			"[vivado.'2025.2']\npath='{}'\nenv.FROM_USER='global only'\nenv.REPLACED='user'",
+			root.display()
+		),
+	);
+	let mut cmd = import(&project, "configured");
+	cmd.args(["--reference-sources", "--dry-run"]);
+	assert!(success(cmd.env("EXPECTED", "user").output().unwrap()).contains("Active runs:"));
+	assert!(!root.join("gui/shiran.local.toml").exists());
+
+	project.write("gui/shiran.local.toml", "[vivado.'2025.2'.env]\nREPLACED='checkout'");
+	assert!(success(cmd.env("EXPECTED", "checkout").output().unwrap()).contains("Active runs:"));
+
+	project.write("user/shiran/config.toml", "malformed = [");
+	expect_error(cmd.output().unwrap(), "config.toml");
+	success(
+		cmd.arg("--no-global-config")
+			.env("SHIRAN_VIVADO", root.join("bin/vivado"))
+			.env("FROM_USER", "global only")
+			.output()
+			.unwrap(),
+	);
 }
 
 #[test]

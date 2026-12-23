@@ -28,7 +28,7 @@ use crate::vivado::script;
 
 /// Import just the active hardware pair. No manifest is needed to start.
 /// Even a dry run exercises the vendor exports and Shiran's hardware planner.
-pub(crate) fn import_xpr(path: &Path, copy: bool, dry_run: bool, output: Option<&Path>) -> Result<()>
+pub(crate) fn import_xpr(path: &Path, copy: bool, dry_run: bool, output: Option<&Path>, global: bool) -> Result<()>
 {
 	if let Some(dest) = output {
 		check_destination(dest)?;
@@ -39,7 +39,7 @@ pub(crate) fn import_xpr(path: &Path, copy: bool, dry_run: bool, output: Option<
 		"expected a saved .xpr file"
 	);
 	let release = saved_release(&xpr)?;
-	let local = Local::load(xpr.parent().context("missing XPR directory")?)?;
+	let local = Local::load(xpr.parent().context("missing XPR directory")?, global)?;
 	let executable = local.vivado(&release, false)?;
 	let script = format!(
 		"set release {}\nset xpr {}\n{}\n{}",

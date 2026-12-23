@@ -37,6 +37,10 @@ struct Cli
 	#[arg(short, long, global = true)]
 	verbose: bool,
 
+	/// Ignore the per-user config.toml, keeping checkout and environment overrides.
+	#[arg(long, global = true)]
+	no_global_config: bool,
+
 	#[command(subcommand)]
 	command: Command,
 }
@@ -60,7 +64,7 @@ enum Command
 #[derive(Subcommand)]
 enum Tools
 {
-	/// Show project-local installations and effective launcher paths.
+	/// Show configured installations, setting sources and effective launcher paths.
 	List,
 	/// Look for candidates under ROOTs (default: common installation locations) and on PATH.
 	Discover
@@ -408,6 +412,7 @@ fn run(cli: Cli) -> Result<()>
 	if cli.verbose {
 		vivado::enable_verbose();
 	}
+	let global = !cli.no_global_config;
 	let action = match cli.command {
 		Command::Licences => {
 			// Closing a pager early is not a failed command.
@@ -419,17 +424,17 @@ fn run(cli: Cli) -> Result<()>
 		Command::Tools(Tools::Discover { roots }) => return tools::discover(roots),
 		Command::Tools(Tools::List) => {
 			let project = Project::load(&cli.manifest)?;
-			return tools::list(&project);
+			return tools::list(&project, global);
 		}
 		Command::Import(ImportAction::Xpr { project, copy_sources, dry_run, output, .. }) => {
-			return vivado::import_xpr(&project, copy_sources, dry_run, output.as_deref());
+			return vivado::import_xpr(&project, copy_sources, dry_run, output.as_deref(), global);
 		}
 		Command::Project(action) => action,
 	};
 	let mut project = Project::load(&cli.manifest)?;
-	// Keep tracked inputs inspectable even when the local file needs repair.
+	// Keep tracked inputs inspectable even when a machine settings file needs repair.
 	if !matches!(action, Action::Sources { .. } | Action::Check | Action::Plan(_)) {
-		project.local = tools::Local::load(&project.root)?;
+		project.local = tools::Local::load(&project.root, global)?;
 	}
 
 	match action {

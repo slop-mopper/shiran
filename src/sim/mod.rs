@@ -179,7 +179,7 @@ fn resolve(project: &Project, jobs: &[Job<'_>], dir: &Path) -> Result<BTreeMap<B
 			let mut command = launcher.command();
 			command.arg("--version");
 			let version = process::version(command, dir, tool.name())?;
-			println!("TOOL  {} ({})", version, launcher.path.display());
+			println!("TOOL  {} ({}) [{}]", version, launcher.path.display(), launcher.origin);
 		}
 	}
 	Ok(tools)

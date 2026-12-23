@@ -136,6 +136,25 @@ produced a non-empty WDB. The same file selected NVC 1.23.1 and GHDL 6.0.0
 for the VHDL example with their directories off `PATH`. Windows remains
 untested. See [local toolchains](README.md#local-toolchains).
 
+### Per-user defaults during XPR import
+
+With Vivado off `PATH` and no launcher overrides, a copied Linux debug
+executable selected 2021.1_AR76780, 2023.1 and 2025.2 using only per-user
+settings. `tools list`, `doctor` and `export xpr` ran on the divider
+fixture for each pin. A reference-mode import dry run from another
+directory succeeded with neither manifest nor checkout settings beside
+the XPR. Adding `--no-global-config` failed to locate Vivado as expected.
+The XPR and configuration file hashes were unchanged. These checks used
+an absolute `XDG_CONFIG_HOME` containing spaces and, in the 2023.1 case,
+the `$HOME/.config` fallback.
+
+A 2023.1 PS7 fixture selected Vivado globally and XSCT locally. A check
+inside the copied BD Tcl required an inherited per-user variable and a
+checkout override of a second variable. Synthesis passed. The VHDL
+simulation example also passed with NVC 1.23.1 and GHDL 6.0.0 selected
+from the per-user file. These Linux fixtures did not test Windows
+`APPDATA` lookup or a particular distribution's loader workarounds.
+
 ## Linux musl and third-party licences
 
 The earlier GNU static PIE had no dynamic dependencies, but its link map

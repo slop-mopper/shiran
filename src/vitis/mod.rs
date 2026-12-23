@@ -321,7 +321,11 @@ pub(crate) fn doctor(project: &Project, work: &Path) -> Result<()>
 		matches_series(&actual, series),
 		"expected Vitis {series}, found {actual}"
 	);
-	println!("TOOL  Vitis {actual} ({})", launcher.path.display());
+	println!(
+		"TOOL  Vitis {actual} ({}) [{}]",
+		launcher.path.display(),
+		launcher.origin
+	);
 	if !project.boots.is_empty() {
 		boot::Bootgen::resolve(&launcher, series, work)?;
 	}
@@ -350,7 +354,7 @@ fn companion(
 		binary.to_owned()
 	};
 	let path = if std::env::var_os(variable).is_some() {
-		process::executable(&file, variable, None)?
+		process::executable(&file, variable)?
 	} else {
 		launcher.path.with_file_name(file)
 	};

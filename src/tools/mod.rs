@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // This file was created by an AI model: gpt-6.3-astra
 
-//! Checkout-specific launcher selection. Discovery never changes a build's search path.
+//! Machine-specific launcher selection. Discovery never changes a build's search path.
 
+mod config;
 mod discover;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -17,97 +17,38 @@ use std::time::Duration;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::ensure;
+pub(crate) use config::Local;
 pub(crate) use discover::discover;
-use serde::Deserialize;
 
 use crate::manifest::Project;
 use crate::process;
 
-const FILE: &str = "shiran.local.toml";
-
-/// Optional settings beside the canonical root manifest, not a manifest fragment.
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct Local
-{
-	vivado: BTreeMap<String, Installation>,
-	simulators: Simulators,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Installation
-{
-	path: PathBuf,
-	vitis: Option<PathBuf>,
-	#[serde(default)]
-	env: BTreeMap<String, String>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Simulators
-{
-	nvc: Option<PathBuf>,
-	ghdl: Option<PathBuf>,
-}
+const LOADER_VARIABLES: [&str; 2] = ["LD_PRELOAD", "LD_LIBRARY_PATH"];
 
 impl Local
 {
-	/// Read exactly one optional file. A missing file retains PATH-based operation.
-	pub(crate) fn load(root: &Path) -> Result<Self>
-	{
-		let path = root.join(FILE);
-		let text = match fs::read_to_string(&path) {
-			Ok(text) => text,
-			Err(error) if error.kind() == ErrorKind::NotFound && !path.is_symlink() => return Ok(Self::default()),
-			Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
-		};
-		Self::parse(&text).with_context(|| format!("loading {}", path.display()))
-	}
-
-	fn parse(text: &str) -> Result<Self>
-	{
-		let local: Self = toml::from_str(text)?;
-		let absolute = |path: &Path| {
-			ensure!(path.is_absolute(), "expected an absolute path: {}", path.display());
-			Ok(())
-		};
-		for path in [&local.simulators.nvc, &local.simulators.ghdl].into_iter().flatten() {
-			absolute(path)?;
-		}
-		for (pin, installation) in &local.vivado {
-			ensure!(!pin.is_empty() && pin.trim() == pin, "invalid Vivado release '{pin}'");
-			absolute(&installation.path)?;
-			if let Some(root) = &installation.vitis {
-				absolute(root)?;
-			}
-			for (key, value) in &installation.env {
-				ensure!(
-					!key.is_empty()
-						&& !key.contains(['=', '\0'])
-						&& !key.to_ascii_uppercase().starts_with("SHIRAN_")
-						&& !value.contains('\0'),
-					"invalid or reserved environment setting '{key}' for {pin}"
-				);
-			}
-		}
-		Ok(local)
-	}
-
-	/// Resolve just one simulator. Local settings never select a test backend.
+	/// Resolve just one simulator. Machine settings never select a test backend.
 	pub(crate) fn simulator(&self, name: &str) -> Result<Launcher>
 	{
-		let (variable, path) = match name {
-			"nvc" => ("SHIRAN_NVC", &self.simulators.nvc),
-			"ghdl" => ("SHIRAN_GHDL", &self.simulators.ghdl),
+		let variable = match name {
+			"nvc" => "SHIRAN_NVC",
+			"ghdl" => "SHIRAN_GHDL",
 			_ => anyhow::bail!("unknown standalone simulator '{name}'"),
 		};
 		let binary = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-		Ok(Launcher::new(
-			process::executable(&binary, variable, path.as_deref())?,
-			None,
-		))
+		let (path, origin) = process::resolve_executable(&binary, variable, self.simulator_path(name))?;
+		Ok(Launcher { path, origin: origin.to_owned(), env: BTreeMap::new() })
+	}
+
+	fn vendor(&self, pin: &str, file: &str, variable: &str, configured: Option<(&str, PathBuf)>) -> Result<Launcher>
+	{
+		let (path, origin) = process::resolve_executable(file, variable, configured)?;
+		let env = self
+			.environment(pin)
+			.into_iter()
+			.map(|(key, (_, value))| (key, value.to_owned()))
+			.collect();
+		Ok(Launcher { path, origin: origin.to_owned(), env })
 	}
 
 	/// Resolve the exact pin, keeping the upgrade destination's override separate.
@@ -119,10 +60,8 @@ impl Local
 			"SHIRAN_VIVADO"
 		};
 		let file = vendor_file("vivado");
-		let installation = self.vivado.get(pin);
-		let configured = installation.map(|entry| entry.path.join("bin").join(&file));
-		let path = process::executable(&file, variable, configured.as_deref())?;
-		Ok(Launcher::new(path, installation))
+		let configured = self.vivado_root(pin).map(|(origin, root)| (origin, root.join("bin").join(&file)));
+		self.vendor(pin, &file, variable, configured)
 	}
 
 	/// Prefer an explicit Vitis root, then a sibling of the selected Vivado.
@@ -130,21 +69,20 @@ impl Local
 	pub(crate) fn vitis(&self, pin: &str, name: &str, variable: &str) -> Result<Launcher>
 	{
 		let file = vendor_file(name);
-		let installation = self.vivado.get(pin);
-		let configured = if let Some(root) = installation.and_then(|entry| entry.vitis.as_ref()) {
-			Some(root.join("bin").join(&file))
+		let configured = if let Some((origin, root)) = self.vitis_root(pin) {
+			Some((origin, root.join("bin").join(&file)))
 		} else if std::env::var_os(variable).is_some() {
 			None
 		} else {
 			// Vivado is only a hint here: flash-targets can run with Vitis alone.
 			self.vivado(pin, false)
 				.ok()
-				.and_then(|vivado| vitis_root(&vivado.path))
+				.and_then(|vivado| sibling_vitis_root(&vivado.path))
 				.map(|root| root.join("bin").join(&file))
 				.filter(|path| path.is_file())
+				.map(|path| ("beside Vivado", path))
 		};
-		let path = process::executable(&file, variable, configured.as_deref())?;
-		Ok(Launcher::new(path, installation))
+		self.vendor(pin, &file, variable, configured)
 	}
 }
 
@@ -155,7 +93,7 @@ fn vendor_file(name: &str) -> String
 
 /// Classic uses Vivado/RELEASE alongside Vitis/RELEASE; newer installations
 /// put Vivado and Vitis directly under a shared release directory.
-fn vitis_root(launcher: &Path) -> Option<PathBuf>
+fn sibling_vitis_root(launcher: &Path) -> Option<PathBuf>
 {
 	let root = launcher.parent()?.parent()?;
 	if root.ends_with("Vivado") {
@@ -172,23 +110,17 @@ fn vitis_root(launcher: &Path) -> Option<PathBuf>
 pub(crate) struct Launcher
 {
 	pub path: PathBuf,
+	/// Configuration file, override variable or search rule that selected this launcher.
+	pub origin: String,
 	env: BTreeMap<String, String>,
 }
 
 impl Launcher
 {
-	fn new(path: PathBuf, installation: Option<&Installation>) -> Self
-	{
-		Self {
-			path,
-			env: installation.map(|entry| entry.env.clone()).unwrap_or_default(),
-		}
-	}
-
 	/// Use this installation's settings for one of its associated tools.
 	pub(crate) fn companion(&self, path: PathBuf) -> Self
 	{
-		Self { path, env: self.env.clone() }
+		Self { path, origin: self.origin.clone(), env: self.env.clone() }
 	}
 
 	/// Start with the inherited environment and apply only this release's settings.
@@ -203,7 +135,7 @@ impl Launcher
 	pub(crate) fn vivado_command(&self) -> Command
 	{
 		let mut command = self.command();
-		for variable in ["LD_PRELOAD", "LD_LIBRARY_PATH"] {
+		for variable in LOADER_VARIABLES {
 			if let Some(value) = std::env::var_os(format!("SHIRAN_VIVADO_{variable}")) {
 				command.env(variable, value);
 			}
@@ -227,36 +159,28 @@ impl Launcher
 				None
 			})
 			.with_context(|| format!("cannot identify Vivado release from {}", self.path.display()))?;
-		println!("TOOL  Vivado {actual} ({})", self.path.display());
+		println!("TOOL  Vivado {actual} ({}) [{}]", self.path.display(), self.origin);
 		ensure!(actual == expected, "expected Vivado {expected}, found {actual}");
 		Ok(())
 	}
 }
 
 /// Show the paths that selection resolves, without validating banners or launching tools.
-pub(crate) fn list(project: &Project) -> Result<()>
+pub(crate) fn list(project: &Project, global: bool) -> Result<()>
 {
-	let local = Local::load(&project.root)?;
-	let path = project.root.join(FILE);
-	let state = if path.is_file() { "" } else { " (not present)" };
-	println!("Local configuration: {}{state}", path.display());
-	for (pin, entry) in &local.vivado {
-		println!("Configured Vivado {pin}: {}", entry.path.display());
-		if let Some(root) = &entry.vitis {
-			println!("  Vitis: {}", root.display());
-		}
-	}
-	let show = |name: &str, result: Result<PathBuf>| match result {
-		Ok(path) => println!("{name}: {}", path.display()),
+	let local = Local::load(&project.root, global)?;
+	local.describe(|_| true);
+	let show = |name: &str, result: Result<Launcher>| match result {
+		Ok(tool) => println!("{name}: {} [{}]", tool.path.display(), tool.origin),
 		Err(error) => println!("{name}: unavailable ({error})"),
 	};
 	if let Some(pin) = &project.vivado {
 		println!("Required release: {pin}");
-		show("Vivado", local.vivado(pin, false).map(|tool| tool.path));
-		show("Vitis", crate::vitis::launcher(&local, pin).map(|tool| tool.path));
+		show("Vivado", local.vivado(pin, false));
+		show("Vitis", crate::vitis::launcher(&local, pin));
 	}
 	for name in ["nvc", "ghdl"] {
-		show(name, local.simulator(name).map(|tool| tool.path));
+		show(name, local.simulator(name));
 	}
 	Ok(())
 }
@@ -265,6 +189,7 @@ pub(crate) fn list(project: &Project) -> Result<()>
 pub(crate) fn doctor(project: &Project) -> Result<()>
 {
 	crate::inspect::check(project)?;
+	project.local.describe(|pin| project.vivado.as_deref() == Some(pin));
 	let scratch = tempfile::Builder::new()
 		.prefix("shiran-doctor-")
 		.tempdir()

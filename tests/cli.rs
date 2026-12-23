@@ -69,6 +69,10 @@ impl Project
 	{
 		let mut command = Command::new(SHIRAN);
 		command.current_dir(self.0.path());
+		// Never load the developer's machine settings in a fake-tool fixture.
+		for key in ["XDG_CONFIG_HOME", "APPDATA"] {
+			command.env(key, self.0.path().join("user"));
+		}
 		command.env("SHIRAN_NVC", self.0.path().join("missing-nvc"));
 		command.env("SHIRAN_GHDL", self.0.path().join("missing-ghdl"));
 		command.env("SHIRAN_VIVADO", self.0.path().join("missing-vivado"));

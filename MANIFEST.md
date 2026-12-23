@@ -57,12 +57,15 @@ sequence. Infer dependencies across files, sets, logical libraries and
 local projects before invoking the build tool or simulator. Explicit
 ordering is an exception, not a prerequisite for using globs.
 
-**Local toolchains:** an optional, ignored `shiran.local.toml` beside the
-root manifest maps exact Vivado pins to installations and can locate NVC
-and GHDL. It is not a fragment: do not add it to `include`. Only the root
-checkout's file is read. It cannot change the project's required release,
-select a simulator or add design inputs. See [local toolchains](README.md#local-toolchains)
-for the separate file format and override order.
+**Local toolchains:** an optional per-user `config.toml` maps exact Vivado
+pins to installations and workarounds and can locate NVC and GHDL. An
+ignored `shiran.local.toml` beside the root manifest overrides individual
+paths and environment variables. During XPR import the checkout file is
+resolved beside the XPR instead. Neither file is a manifest fragment: do
+not add it to `include`. Dependencies do not supply machine settings.
+These files cannot change the project's required release, select a simulator
+or add design inputs. See [local toolchains](README.md#local-toolchains)
+for the locations, format, override order and `--no-global-config`.
 
 **Implemented build settings:** use optional overrides on the object
 being built, not machine-local configuration:

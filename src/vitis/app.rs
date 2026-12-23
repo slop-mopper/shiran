@@ -105,7 +105,7 @@ impl Inputs
 	{
 		let gcc = || -> Result<PathBuf> {
 			if std::env::var_os("SHIRAN_ARM_GCC").is_some() {
-				return process::executable("arm-none-eabi-gcc", "SHIRAN_ARM_GCC", None);
+				return process::executable("arm-none-eabi-gcc", "SHIRAN_ARM_GCC");
 			}
 			let root = launcher.path.parent().and_then(Path::parent).context("invalid Vitis launcher path")?;
 			let relative = if cfg!(windows) {
@@ -134,7 +134,7 @@ impl Inputs
 					let binary = format!("arm-none-eabi-g++{}", std::env::consts::EXE_SUFFIX);
 					let variable = "SHIRAN_ARM_GXX";
 					let path = if std::env::var_os(variable).is_some() {
-						process::executable(&binary, variable, None)?
+						process::executable(&binary, variable)?
 					} else {
 						gcc()?.with_file_name(binary)
 					};

@@ -59,13 +59,21 @@ pub(crate) fn check_server(server: &str) -> Result<()>
 	Ok(())
 }
 
-/// Resolve an override, a project-local choice or PATH, in that order.
-/// Never silently skip a broken explicit choice or resolve launcher symlinks.
-pub(crate) fn executable(binary: &str, variable: &str, configured: Option<&Path>) -> Result<PathBuf>
+/// Resolve a tool without a configuration entry, e.g. a compiler override.
+pub(crate) fn executable(binary: &str, variable: &str) -> Result<PathBuf>
 {
-	let explicit = std::env::var_os(variable)
-		.map(|value| (variable, PathBuf::from(value)))
-		.or_else(|| configured.map(|path| ("shiran.local.toml", path.to_owned())));
+	Ok(resolve_executable(binary, variable, None)?.0)
+}
+
+/// Resolve an override, a configured choice or PATH, returning the selected
+/// path and its origin. Never skip a broken choice or resolve launcher symlinks.
+pub(crate) fn resolve_executable<'a>(
+	binary: &str,
+	variable: &'a str,
+	configured: Option<(&'a str, PathBuf)>,
+) -> Result<(PathBuf, &'a str)>
+{
+	let explicit = std::env::var_os(variable).map(|value| (variable, PathBuf::from(value))).or(configured);
 	if let Some((origin, path)) = explicit {
 		ensure!(
 			path.is_absolute(),
@@ -73,7 +81,7 @@ pub(crate) fn executable(binary: &str, variable: &str, configured: Option<&Path>
 			path.display()
 		);
 		ensure!(runnable(&path), "{origin}: {binary} not executable: {}", path.display());
-		return Ok(path);
+		return Ok((path, origin));
 	}
 
 	for directory in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
@@ -82,7 +90,7 @@ pub(crate) fn executable(binary: &str, variable: &str, configured: Option<&Path>
 		}
 		let candidate = directory.join(binary);
 		if runnable(&candidate) {
-			return Ok(std::path::absolute(candidate)?);
+			return Ok((std::path::absolute(candidate)?, "PATH"));
 		}
 	}
 	bail!("{binary} not found on PATH; set {variable} to its absolute path")
