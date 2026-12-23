@@ -1,3 +1,7 @@
+-- read_id.vhd
+-- SPDX-License-Identifier: MPL-2.0
+-- This file was created by an AI model: gpt-6.3-astra
+
 -- Read the controller identity through the register bus after reset.
 library ieee;
 use ieee.std_logic_1164.all;

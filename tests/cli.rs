@@ -1,3 +1,7 @@
+// cli.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Black-box CLI tests. Only ignored tests require installed HDL tools.
 
 use std::fs;
@@ -9,6 +13,30 @@ use tempfile::TempDir;
 
 const SHIRAN: &str = env!("CARGO_BIN_EXE_shiran");
 const DEMO: &str = "entity demo is end; architecture rtl of demo is begin end;";
+
+#[test]
+fn licence_spellings_work_without_a_project_or_tools()
+{
+	let dir = TempDir::new().unwrap();
+	let mut command = Command::new(SHIRAN);
+	command.current_dir(dir.path()).env_remove("PATH").arg("licences");
+	let output = command.output().unwrap();
+	assert!(output.status.success());
+	let text = String::from_utf8(output.stdout).unwrap();
+	let notice = concat!("Shiran ", env!("CARGO_PKG_VERSION"), " — MPL-2.0\n");
+	assert!(text.starts_with(notice));
+	assert!(text.contains("https://www.mozilla.org/MPL/2.0/"));
+	assert!(text.contains("https://static.crates.io/crates/vhdl_syntax/vhdl_syntax-0.2.0.crate"));
+	assert!(text.contains("Apache License"));
+	assert_eq!(text.contains("Rich Felker"), cfg!(target_env = "musl"));
+
+	for alias in ["licence", "license", "licenses"] {
+		let output = Command::new(SHIRAN).current_dir(dir.path()).arg(alias).output().unwrap();
+		assert!(output.status.success(), "{alias}");
+		assert_eq!(output.stdout, text.as_bytes(), "{alias}");
+	}
+	assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
 
 struct Project(TempDir);
 
@@ -271,6 +299,9 @@ fn malformed_limits_fail_before_tool_discovery()
 		assert!(!project.0.path().join(".shiran").exists());
 	}
 }
+
+#[path = "plan/inspect.rs"]
+mod inspect;
 
 #[path = "plan/verilog.rs"]
 mod verilog;

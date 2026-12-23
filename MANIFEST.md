@@ -1,15 +1,38 @@
-# Project manifest proposal
+# Project manifest: schema 1
 
-**Working design, partially implemented.** See [README.md](README.md) for
-VHDL-2008, Verilog and SystemVerilog planning and simulation. `synth`,
-`impl` and `build` accept all three languages, including mixed RTL,
-standalone IP and block designs.
-Also implemented: `upgrade`, `ip list`, `ip create`, `ip edit`, `bd create`, `bd edit`,
-`debug`, `export hw`, `processors`, `platform` and standalone Zynq-7000 C/C++ builds with
-`app` and `boot`. See
-[INVESTIGATION.md](INVESTIGATION.md) for tool experiments. Examples 1–4 each
-fit in one `shiran.toml`. Example 5 splits a project by concern. Example 6
-reuses a neighbouring project.
+Use [the CLI guide](README.md) for commands and tool requirements.
+Examples 1–4 each fit in one `shiran.toml`. Example 5 splits a project by
+concern. Example 6 reuses a neighbouring project. The examples illustrate
+configuration, not board validation. See [the investigation](INVESTIGATION.md)
+for release-specific evidence and limitations.
+
+## Implemented fields
+
+`schema = 1` and a non-empty `name` are required in the root. The table
+lists fields accepted today, not proposed extensions. Use
+[`shiran check` and `shiran plan`](README.md#inspect-a-project-without-tools)
+to validate root plans and see one effective selection without installed tools.
+
+| Section | Required | Optional |
+|---|---|---|
+| Root only | `schema`, `name` | `vivado` (required for Vivado and XSim), `include`, `dependencies` |
+| `dependencies.NAME` | `path` to the project directory | — |
+| `set.NAME` | `files` | `library`, `language`, `include_dirs`, `defines` |
+| `simulation` | — | `simulators`, `wall_time`, `simulation_time`, `delta_cycles`, `xsim_pass` |
+| `test.NAME` | `top`, `sources` | `order`, `generics`, `parameters`, `plusargs`, any `simulation` field |
+| `target.NAME` | `part`, `top`, `sources` | `order`, `parameters`, `constraints`, `profiles`, `ip`, `bd`, `runs` |
+| `target.NAME.runs` | — | `synthesis_strategy`, `implementation_strategy`, `directives` |
+| `profile.NAME` | — | `parameters`, `constraints` |
+| `ip.NAME`, `bd.NAME` | `script` | — |
+| `domain.NAME` | `target`, `processor`, `os` | `profile`, `bsp` (keys in example 5) |
+| `app.NAME` | `domain`, `sources` | `include_dirs`, `c_standard`, `cpp_standard`, `compiler_args`, `linker_args` |
+| `boot.NAME` | `app`, `fsbl = true`, `bitstream = true` | — |
+
+Each test needs an effective `simulators` list. Each profile must be
+enabled by the target that uses it. A domain requires an XSA-capable
+target. Machine-local executable overrides, timing exceptions and
+programming choices are **not** manifest fields. The software adapter
+supports standalone Zynq-7000 with Vitis, not legacy SDK/HDF.
 
 A **target** is something to synthesise. A **test** is something to simulate.
 They can share groups of files called **source sets**. Neither requires the
@@ -529,7 +552,12 @@ batch would invent one. The same applies to source sets and project roots.
    This does not change other consumers of a shared set. Neither mode sorts
    XDC constraints or include search paths.
 
-## Other common rules
+## Design requirements and remaining limits
+
+The following are design requirements, not additional accepted keys.
+Windows path behaviour still needs native testing. Machine-local tool
+overrides currently use environment variables, not a second configuration
+file. Persistent analysis reuse covers NVC and GHDL, not XSim.
 
 1. **Names.** `name` identifies the project; table keys identify objects
    within their kind. Reject unknown fields, duplicate identities, dangling

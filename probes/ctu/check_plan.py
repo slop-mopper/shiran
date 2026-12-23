@@ -1,3 +1,7 @@
+# check_plan.py
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 """Compare the pinned CTU standalone bench with VUnit, independently of simulation."""
 
 import json

@@ -1,3 +1,7 @@
+// image.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Check the linked ELF32 image against the BSP's PS7 DDR range.
 
 use std::fs;

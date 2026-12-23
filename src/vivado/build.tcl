@@ -1,3 +1,7 @@
+# build.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # Non-project batch flow. Rust supplies the inputs as Tcl data above.
 proc worst_slack {delay} {
     set paths [get_timing_paths -delay_type $delay -max_paths 1]

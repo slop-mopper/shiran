@@ -1,3 +1,7 @@
+# reconstruct.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # Only the pinned release executes the original, version-guarded Tcl.
 # Copy whole native trees, not just .bd files: the diagram may have
 # child XCIs and saved layout data alongside it.

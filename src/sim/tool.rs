@@ -1,3 +1,7 @@
+// tool.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Keep dialect and command-line differences at the tool boundary.
 
 use std::path::Path;

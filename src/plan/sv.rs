@@ -1,3 +1,7 @@
+// sv.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Verilog and SystemVerilog declarations and package analysis prerequisites.
 //! Module instances bind at elaboration and do not introduce analysis edges.
 
@@ -120,7 +124,8 @@ pub(super) fn dependencies(
 /// and restore the caller's directory before any other work (even on error).
 fn scan_all(files: &[File], synthesis_top: Option<&str>) -> Result<Vec<Declarations>>
 {
-	let empty = tempfile::tempdir()?;
+	let empty = tempfile::tempdir()
+		.context("creating an empty directory for Verilog include resolution; check TMPDIR or TEMP")?;
 	let original = env::current_dir()?;
 	env::set_current_dir(empty.path())?;
 	// The recursive parser needs more stack than the default on Windows.

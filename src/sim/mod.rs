@@ -1,3 +1,7 @@
+// mod.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Execute an explicit matrix of HDL testbenches and simulators.
 
 mod analysis;
@@ -84,7 +88,7 @@ fn jobs<'a>(project: &'a Project, name: Option<&str>, filter: Option<&str>) -> R
 		let options = Options::resolve(test, &project.defaults, &plan).with_context(|| format!("test '{key}'"))?;
 		if tools.contains(&Backend::Xsim) {
 			ensure!(
-				project.vivado.is_some(),
+				project.vivado.as_deref().is_some_and(|pin| !pin.is_empty() && pin.trim() == pin),
 				"test '{key}': pin vivado in the root manifest for XSim"
 			);
 			xsim::validate(&options).with_context(|| format!("test '{key}'"))?;
@@ -93,6 +97,50 @@ fn jobs<'a>(project: &'a Project, name: Option<&str>, filter: Option<&str>) -> R
 	}
 	ensure!(!jobs.is_empty(), "no declared test runs match the selection");
 	Ok(jobs)
+}
+
+/// Validate the declared matrix, including tests not selected by a typical filter.
+pub(crate) fn check(project: &Project) -> Result<()>
+{
+	if !project.tests.is_empty() {
+		jobs(project, None, None)?;
+	}
+	Ok(())
+}
+
+/// Show resolved test limits and elaboration options without probing any tools.
+pub(crate) fn preview(project: &Project, name: &str, filter: Option<&str>) -> Result<()>
+{
+	for job in jobs(project, Some(name), filter)? {
+		let test = &project.tests[job.name];
+		let options = job.options;
+		println!("Test: {}", job.name);
+		let tools = job.tools.iter().map(|tool| tool.name()).collect::<Vec<_>>();
+		println!("  simulators: {}", tools.join(", "));
+		if job.tools.contains(&Backend::Xsim) {
+			println!("  vivado: {}", project.vivado.as_deref().context("missing Vivado pin")?);
+			println!("  xsim_pass: {:?}", options.xsim_pass);
+		}
+		println!("  wall_time: {} ms", options.wall.as_millis());
+		println!(
+			"  simulation_time: {}",
+			options.simulation_time.as_deref().unwrap_or("unlimited")
+		);
+		println!("  delta_cycles: {}", options.delta_cycles);
+		let kind = if test.parameters.is_empty() {
+			"generic"
+		} else {
+			"parameter"
+		};
+		for value in options.generics {
+			println!("  {kind}: {value}");
+		}
+		for argument in options.plusargs {
+			println!("  plusarg: {argument}");
+		}
+		crate::inspect::hdl(project, &job.plan, &test.design.order);
+	}
+	Ok(())
 }
 
 /// Plan the requested tests and run every selected pair. Keep artefacts in a

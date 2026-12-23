@@ -1,3 +1,7 @@
+# edit.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # start_ip_gui returns before the dialogue has been accepted or cancelled.
 # Only an explicit console command exports. Never write to the input path.
 set shiran_dir [pwd]

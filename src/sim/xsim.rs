@@ -1,3 +1,7 @@
+// xsim.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Batch XSim, using one pinned Vivado installation for all three stages.
 
 use std::collections::BTreeSet;

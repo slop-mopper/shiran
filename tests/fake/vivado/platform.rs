@@ -1,3 +1,7 @@
+// platform.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Exercise the classic and Unified launcher contracts without a Vitis install.
 
 #[path = "platform/app.rs"]

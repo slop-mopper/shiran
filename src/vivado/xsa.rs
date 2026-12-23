@@ -1,3 +1,7 @@
+// xsa.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Validate a fixed Vivado hardware hand-off without unpacking the workspace.
 
 use std::fs::File;

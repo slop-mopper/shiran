@@ -1,3 +1,7 @@
+# runs.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # Setting STRATEGY on an in-memory run does not by itself configure
 # non-project commands. Translate the pinned release's changed step
 # properties, not a hand-maintained list of strategy definitions.

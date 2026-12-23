@@ -1,3 +1,7 @@
+// hardware.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! The hardware launcher is a separate invocation, never part of a build.
 
 use std::fs;

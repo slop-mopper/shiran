@@ -1,3 +1,7 @@
+// handoff.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! A small XSA with the same cross-references as the PS7 fixture.
 
 use std::fs;

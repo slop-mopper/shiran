@@ -1,3 +1,7 @@
+// process.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Resolve external tools and run each stage with a log and a wall-clock watchdog.
 
 use std::fs::File;

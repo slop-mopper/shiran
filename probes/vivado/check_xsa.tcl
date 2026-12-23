@@ -1,3 +1,7 @@
+# check_xsa.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # Optional check for the PS7 fixture, not a shiran runtime dependency.
 # Run with the matching xsct -nodisp in a directory containing only design.xsa.
 if {[catch {

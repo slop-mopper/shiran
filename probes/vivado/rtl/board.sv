@@ -1,3 +1,7 @@
+// board.sv
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 module MixedBoard #(
     parameter integer Bits = 16,
     parameter bit Invert = 0

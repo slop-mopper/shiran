@@ -1,3 +1,7 @@
+// smoke.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Opt-in characterisation tests, not shiran's simulator implementation.
 //! See INVESTIGATION.md for the invocation and the observed exit codes.
 

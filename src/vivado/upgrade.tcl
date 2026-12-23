@@ -1,3 +1,7 @@
+# upgrade.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # In this session the lists point at temporary native copies.
 # Neither a source Tcl file nor an original XCI/BD is an upgrade input.
 proc ip_status {path} {

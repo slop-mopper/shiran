@@ -1,3 +1,7 @@
+// upgrade.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! A release change is a proposal, never a rewrite of the project pin.
 //! Reconstruct with the old tool, migrate native copies with the new one,
 //! then test its Tcl exports with the ordinary non-project synthesis flow.

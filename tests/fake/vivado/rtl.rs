@@ -1,3 +1,7 @@
+// rtl.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Non-project HDL inputs and overrides as seen by the batch driver.
 
 use std::fs;

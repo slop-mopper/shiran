@@ -1,3 +1,7 @@
+// probe.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Characterise the syntax the candidate front ends actually expose.
 //! These assertions are not a resolver. See README.md for the compiler controls.
 
@@ -16,8 +20,12 @@ use vhdl_syntax::syntax::SyntaxNode;
 
 fn collect(node: SyntaxNode, src: &[u8], facts: &mut Vec<(NodeKind, String)>)
 {
+	// A node's full range can include comments before its first token.
+	let end = node.range().end;
+	let start = node.first_token().map_or(end, |token| token.text_offset());
+
 	// The fixture is ASCII. Do not assume the same of arbitrary VHDL files.
-	let text = std::str::from_utf8(&src[node.range()]).unwrap().trim();
+	let text = std::str::from_utf8(&src[start..end]).unwrap().trim_end();
 	facts.push((node.kind(), text.to_owned()));
 	for child in node.children() {
 		collect(child, src, facts);

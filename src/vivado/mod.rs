@@ -1,8 +1,13 @@
+// mod.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Non-project Vivado builds. No saved XPR, hardware connection or previous
 //! build directory is needed to reach any of the stopping points.
 
 mod catalogue;
 mod hardware;
+mod inspect;
 mod script;
 mod upgrade;
 mod xpr;
@@ -26,6 +31,8 @@ pub(crate) use catalogue::list_ip;
 pub(crate) use hardware::JtagAction;
 pub(crate) use hardware::devices;
 pub(crate) use hardware::jtag;
+pub(crate) use inspect::check;
+pub(crate) use inspect::preview;
 pub(crate) use upgrade::upgrade;
 pub(crate) use xpr::export_xpr;
 

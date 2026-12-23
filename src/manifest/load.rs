@@ -1,3 +1,7 @@
+// load.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Resolve paths once at each project boundary. Fragments never change that boundary.
 
 use std::collections::BTreeMap;

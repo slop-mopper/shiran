@@ -1,3 +1,7 @@
+// flash.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! A recording double is the only programmer used by these tests.
 
 use std::fs;

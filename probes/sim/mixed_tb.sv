@@ -1,3 +1,7 @@
+// mixed_tb.sv
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 `timescale 1ns/1ps
 module mixed_tb;
     bit clk = 0;

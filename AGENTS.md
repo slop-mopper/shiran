@@ -109,6 +109,24 @@ or machine-specific state may be necessary.
   quirks and non-obvious invariants. Justify each `unsafe` block with a
   concrete `SAFETY:` comment.
 
+## Source file headers
+
+Start each first-party source file you create, including tests, scripts and
+example code, with these three lines followed by a blank line:
+
+```text
+// file_name
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: YOUR_MODEL
+```
+
+Replace `file_name` with the basename including its extension and `YOUR_MODEL`
+with the creating model's name **without the provider prefix**. Use the
+language's line comment syntax (`#` for Tcl and Python, `--` for VHDL).
+Keep any required shebang first and Rust `//!` documentation after the header.
+Preserve the original model name on edits and update the filename on renames.
+Do not add this attribution to third-party or vendor-generated files.
+
 ## Code readability
 
 Write code that people can read, debug and extend.

@@ -1,3 +1,7 @@
+# hardware.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # Never pass a user's selector as a Vivado pattern or rely on a default
 # device. Match the exact name in the same collection that we list.
 proc select_one {kind objects name} {

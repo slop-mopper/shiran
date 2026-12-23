@@ -8,7 +8,7 @@ Bootgen. Separate commands support JTAG discovery and experimental
 volatile FPGA programming. Planning and NVC/GHDL simulation do not
 require Vivado or Vitis.
 No VUnit or system Python is needed. See [MANIFEST.md](MANIFEST.md)
-for the wider proposal, including flows that are not implemented yet.
+for the supported schema, example projects and current limits.
 
 ## Try it
 
@@ -25,6 +25,12 @@ target/debug/shiran --manifest probes/deps/shiran.toml test --waves
 and GHDL. Install the selected tools on `PATH` or set
 `SHIRAN_NVC` and `SHIRAN_GHDL` to absolute executable paths. The runner
 prints the resolved paths and versions. It never substitutes another tool.
+
+Shiran is licensed under the [Mozilla Public License 2.0](LICENSE).
+`shiran licences` prints Shiran's licence identifier, third-party notices
+and a link to the exact parser source. `licence`, `license` and `licenses`
+are aliases.
+No manifest, network connection or sidecar files are needed to print them.
 
 For a larger opt-in test, [run CTU CAN FD](probes/ctu/README.md) on a
 pinned external checkout. The [Ibex probe](probes/ibex/README.md) uses
@@ -89,6 +95,49 @@ appears first in the manifest, the planner puts its prerequisites first:
   checks analysis dependencies, not bindings or synthesis. Use
   `order = "explicit"` on one test or target to bypass HDL parsing and
   graph checks; globs still expand in sorted order.
+
+## Inspect a project without tools
+
+Use `check` to catch errors across a project, `plan` to review one
+selection, or `sources` for just the handwritten HDL order. For example,
+from the repository root:
+
+```sh
+shiran --manifest probes/vivado/shiran.toml check
+shiran --manifest probes/vivado/shiran.toml plan --target board --profile small
+shiran --manifest probes/sim/shiran.toml plan --test vhdl --simulator ghdl
+shiran --manifest probes/vivado/bd/shiran.toml plan --boot service
+```
+
+The divider plan shows `bits=8` rather than the base `bits=12` and lists
+`pins.xdc` before `clock.xdc`. The boot plan follows `service` through
+application `check` and domain `bare` to hardware target `board`.
+
+- `check` expands root source sets (including library-only sets), plans
+  each base target and its enabled profiles, checks the full test matrix
+  and resolves all root domains, applications and boot images. It stops
+  at the first error. It does not import a dependency's own tests or
+  targets, or apply disabled profiles or unselected Tcl exports.
+- `plan --target NAME [--profile NAME]` shows the pin, part, top, IP and
+  block designs, HDL order and preprocessing settings, effective
+  parameters, ordered XDC and requested strategies and directives. A
+  target without XDC can still be synthesised. Software selections
+  require a constrained block design for the hand-off.
+- `plan --test NAME [--simulator NAME]` shows the selected simulators,
+  limits, overrides, plusargs and HDL inputs after applying test defaults.
+  Omit the selector for a project with just one target or test.
+- `plan --domain NAME`, `plan --app NAME` and `plan --boot NAME` show
+  the selected chain, including the Vitis interface, processor, BSP
+  overrides and, for an application, ordered sources and driver arguments.
+  The domain selects the hardware profile. Unrelated plans are not
+  expanded, but all manifests and fragments must load successfully.
+
+None of these commands looks up executables, runs Tcl, contacts hardware
+or creates `.shiran`. Automatic Verilog/SystemVerilog planning briefly
+uses an empty temporary directory to isolate header lookup. A successful
+check does **not** establish tool availability, validate vendor presets
+or peripherals, elaborate the design, compile C/C++ or prove timing.
+Omitted vendor settings stay at their tool defaults.
 
 ## Building RTL with Vivado
 
@@ -1058,13 +1107,39 @@ cargo +nightly fmt --all -- --check
 cargo +stable test --locked --test cli -- --ignored
 ```
 
-For a static Linux x86-64 build, set the target flags for the binary,
-not the host tools that compile procedural macros:
+### Static Linux release
+
+Use the musl target for the standalone x86-64 Linux executable. This
+keeps glibc out of the runner without changing the host toolchain or
+the requirements of separately installed simulators and vendor tools.
 
 ```sh
-CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS='-Ctarget-feature=+crt-static' \
-  cargo +stable build --release --locked --target x86_64-unknown-linux-gnu
+rustup target add --toolchain stable x86_64-unknown-linux-musl
+cargo +stable build --release --locked --target x86_64-unknown-linux-musl
+target/x86_64-unknown-linux-musl/release/shiran licences
 ```
+
+Copy just `target/x86_64-unknown-linux-musl/release/shiran`. Check the
+release ELF for no `INTERP` or `NEEDED` entries and smoke-test the copy.
+
+### Maintaining third-party licences
+
+Normal builds use the checked-in texts. For release checks, cache both
+target dependency sets once, then run the offline check with Python 3.11+:
+
+```sh
+cargo +stable fetch --locked --target x86_64-unknown-linux-musl --target x86_64-pc-windows-msvc
+python3 distribution/notices.py
+```
+
+After a dependency change, review the terms and run the script with `--write`
+to update [THIRD-PARTY.txt](distribution/THIRD-PARTY.txt). Check the linked
+parser source stays available and matches `Cargo.lock`. Review native runtime
+notices separately on toolchain changes, including [musl.txt](distribution/musl.txt).
+
+When distributing a binary, make the corresponding Shiran source, including
+any modifications, available under MPL-2.0. Tell recipients where to get it,
+for example with a link to the matching source archive on the release page.
 
 See [INVESTIGATION.md](INVESTIGATION.md) for tested releases, limitations
 and the separate experiments under `probes/`.

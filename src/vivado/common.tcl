@@ -1,3 +1,7 @@
+# common.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # The batch flow and editor both run in a fresh working directory.
 # Keep to Tcl 8.5 commands for older Vivado installations.
 proc record {path value} {

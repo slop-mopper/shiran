@@ -1,3 +1,7 @@
+// app.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Standalone PS7 C and C++ applications. Use GCC directly, without creating an IDE
 //! project or relying on paths in a disposable platform workspace.
 
@@ -73,6 +77,26 @@ impl Inputs
 			sources,
 			includes,
 		})
+	}
+
+	/// Show the resolved language (from the declared extension) and ordered
+	/// driver arguments without locating the compiler or generated BSP.
+	pub(super) fn preview(&self, project: &crate::manifest::Project)
+	{
+		println!("Application: {}", self.name);
+		for (language, source) in &self.sources {
+			println!("  {}: {}", language.name(), crate::inspect::path(project, source));
+		}
+		for directory in &self.includes {
+			println!("  include: {}", crate::inspect::path(project, directory));
+		}
+		for language in [Language::C, Language::Cpp] {
+			if let Some(flag) = self.options.standard(language) {
+				println!("  {} standard: {flag}", language.name());
+			}
+		}
+		println!("  compiler_args: {:?}", self.options.compiler);
+		println!("  linker_args: {:?}", self.options.linker);
 	}
 
 	/// Look beside this release's launcher, not on PATH where a different

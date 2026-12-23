@@ -1,5 +1,10 @@
+// main.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Plan and run HDL tests without relying on a vendor project directory.
 
+mod inspect;
 mod manifest;
 mod plan;
 mod process;
@@ -7,6 +12,8 @@ mod sim;
 mod vitis;
 mod vivado;
 
+use std::io;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -26,7 +33,17 @@ struct Cli
 	manifest: PathBuf,
 
 	#[command(subcommand)]
-	command: Action,
+	command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command
+{
+	#[command(flatten)]
+	Project(Action),
+	/// Print Shiran's licence and third-party notices without loading a project.
+	#[command(visible_aliases = ["licence", "licenses", "license"])]
+	Licences,
 }
 
 #[derive(clap::Args)]
@@ -171,6 +188,10 @@ impl Jtag
 #[derive(Subcommand)]
 enum Action
 {
+	/// Check root targets, enabled profiles, tests and software selections without running tools.
+	Check,
+	/// Preview one effective configuration without running tools or creating artefacts.
+	Plan(inspect::Selection),
 	/// Prepare IP and block design upgrades for review and verify by clean synthesis. Never edit inputs.
 	Upgrade
 	{
@@ -317,11 +338,39 @@ fn byte_offset(value: &str) -> std::result::Result<u32, std::num::ParseIntError>
 	}
 }
 
+fn licences() -> io::Result<()>
+{
+	let mut out = io::stdout().lock();
+	writeln!(
+		out,
+		"Shiran {} — {}",
+		env!("CARGO_PKG_VERSION"),
+		env!("CARGO_PKG_LICENSE")
+	)?;
+	writeln!(out, "https://www.mozilla.org/MPL/2.0/\n")?;
+	out.write_all(include_bytes!("../distribution/THIRD-PARTY.txt"))?;
+	#[cfg(target_env = "musl")]
+	out.write_all(include_bytes!("../distribution/musl.txt"))?;
+	out.flush()
+}
+
 fn run(cli: Cli) -> Result<()>
 {
+	let action = match cli.command {
+		Command::Licences => {
+			// Closing a pager early is not a failed command.
+			return match licences() {
+				Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+				result => Ok(result?),
+			};
+		}
+		Command::Project(action) => action,
+	};
 	let project = Project::load(&cli.manifest)?;
 
-	match cli.command {
+	match action {
+		Action::Check => inspect::check(&project),
+		Action::Plan(selection) => selection.show(&project),
 		Action::Ip(IpAction::List { filter, target }) => {
 			vivado::list_ip(&project, target.as_deref(), filter.as_deref())
 		}

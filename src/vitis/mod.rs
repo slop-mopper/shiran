@@ -1,3 +1,7 @@
+// mod.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Generate a standalone software platform from this invocation's fixed XSA.
 //! Classic XSCT and Unified's Python API share no persistent workspace.
 
@@ -40,25 +44,19 @@ pub(crate) fn processors(
 /// FSBL. Never substitute another processor, profile or previously built XSA.
 pub(crate) fn platform(project: &Project, name: &str, allow_negative_slack: bool) -> Result<()>
 {
-	build_domain(project, name, allow_negative_slack, None).map(drop)
+	Request::Domain(name).build(project, allow_negative_slack).map(drop)
 }
 
 /// Build only the selected application, using its own freshly published BSP.
 pub(crate) fn application(project: &Project, name: &str, allow_negative_slack: bool) -> Result<()>
 {
-	build_application(project, name, allow_negative_slack, Product::Elf).map(drop)
+	Request::App(name).build(project, allow_negative_slack).map(drop)
 }
 
 /// Return the fresh directory containing BOOT.BIN and its platform. Never programme a board.
 pub(crate) fn boot(project: &Project, name: &str, allow_negative_slack: bool) -> Result<PathBuf>
 {
-	let image = project.boots.get(name).with_context(|| format!("unknown boot image '{name}'"))?;
-	ensure!(
-		image.fsbl && image.bitstream,
-		"boot '{name}' requires fsbl = true and bitstream = true"
-	);
-	println!("BOOT  {name} (application: {})", image.app);
-	build_application(project, &image.app, allow_negative_slack, Product::Boot)
+	Request::Boot(name).build(project, allow_negative_slack)
 }
 
 enum Product
@@ -67,19 +65,117 @@ enum Product
 	Boot,
 }
 
-fn build_application(project: &Project, name: &str, allow_negative_slack: bool, product: Product) -> Result<PathBuf>
+/// A software operation always derives the hardware selection from the domain.
+#[derive(Clone, Copy)]
+pub(crate) enum Request<'a>
 {
-	let app = project.apps.get(name).with_context(|| format!("unknown application '{name}'"))?;
-	let inputs = app::Inputs::resolve(&project.root, name, app).with_context(|| format!("app '{name}'"))?;
-	build_domain(project, &app.domain, allow_negative_slack, Some((inputs, product)))
+	Domain(&'a str),
+	App(&'a str),
+	Boot(&'a str),
 }
 
-fn build_domain(
-	project: &Project,
-	name: &str,
-	allow_negative_slack: bool,
+struct Software<'a>
+{
+	name: &'a str,
+	domain: &'a Domain,
 	inputs: Option<(app::Inputs, Product)>,
-) -> Result<PathBuf>
+}
+
+impl<'a> Request<'a>
+{
+	/// Follow only the requested chain before looking for any tools or outputs.
+	fn resolve(self, project: &'a Project) -> Result<Software<'a>>
+	{
+		let application = match self {
+			Self::Domain(name) => return resolve_domain(project, name, None),
+			Self::App(name) => (name, Product::Elf),
+			Self::Boot(name) => {
+				let image = project.boots.get(name).with_context(|| format!("unknown boot image '{name}'"))?;
+				ensure!(
+					image.fsbl && image.bitstream,
+					"boot '{name}' requires fsbl = true and bitstream = true"
+				);
+				(image.app.as_str(), Product::Boot)
+			}
+		};
+		let (name, product) = application;
+		let app = project.apps.get(name).with_context(|| format!("unknown application '{name}'"))?;
+		let inputs = app::Inputs::resolve(&project.root, name, app).with_context(|| format!("app '{name}'"))?;
+		resolve_domain(project, &app.domain, Some((inputs, product)))
+	}
+
+	fn build(self, project: &'a Project, allow_negative_slack: bool) -> Result<PathBuf>
+	{
+		let Software { name, domain, inputs } = self.resolve(project)?;
+		if let Self::Boot(image) = self {
+			println!("BOOT  {image} (application: {})", project.boots[image].app);
+		}
+		println!("DOMAIN  {name} (standalone, {})", domain.processor);
+		run(
+			project,
+			Some(&domain.target),
+			domain.profile.as_deref(),
+			allow_negative_slack,
+			Some((name, domain)),
+			inputs,
+		)
+	}
+
+	/// Show the full hand-off and software inputs. Missing vendor defaults
+	/// are deliberately not guessed from the release or part.
+	pub(crate) fn preview(self, project: &'a Project) -> Result<()>
+	{
+		let Software { name, domain, inputs } = self.resolve(project)?;
+		let (adapter, series, _) = settings(project, Some((name, domain)))?;
+		vivado::preview(
+			project,
+			Some(&domain.target),
+			domain.profile.as_deref(),
+			vivado::Goal::ExportHw { allow_negative_slack: false },
+		)?;
+		let interface = match adapter {
+			Adapter::Classic => "classic XSCT",
+			Adapter::Unified => "Unified",
+		};
+		println!("Domain: {name}");
+		println!("  vitis: {series} ({interface})");
+		println!("  processor: {}", domain.processor);
+		println!("  os: {}", domain.os);
+		for (key, value) in &domain.bsp {
+			println!("  bsp.{key}: {value}");
+		}
+		if let Some((app, _)) = inputs {
+			app.preview(project);
+		}
+		if let Self::Boot(image) = self {
+			println!("Boot: {image} (FSBL, bitstream, application ELF)");
+		}
+		Ok(())
+	}
+}
+
+/// Validate all declared chains. Hardware preflight checks each domain's
+/// hand-off against the already parsed target, not once for every consumer.
+pub(crate) fn check(project: &Project) -> Result<()>
+{
+	for name in project.domains.keys() {
+		let software = Request::Domain(name).resolve(project)?;
+		settings(project, Some((name, software.domain)))?;
+	}
+	for name in project.apps.keys() {
+		Request::App(name).resolve(project).with_context(|| format!("application '{name}'"))?;
+	}
+	for name in project.boots.keys() {
+		Request::Boot(name).resolve(project).with_context(|| format!("boot '{name}'"))?;
+	}
+	Ok(())
+}
+
+fn resolve_domain<'a>(
+	project: &'a Project,
+	name: &'a str,
+	inputs: Option<(app::Inputs, Product)>,
+) -> Result<Software<'a>>
 {
 	let domain = project.domains.get(name).with_context(|| format!("unknown domain '{name}'"))?;
 	ensure!(
@@ -105,15 +201,7 @@ fn build_domain(
 			domain.processor
 		);
 	}
-	println!("DOMAIN  {name} (standalone, {})", domain.processor);
-	run(
-		project,
-		Some(&domain.target),
-		domain.profile.as_deref(),
-		allow_negative_slack,
-		Some((name, domain)),
-		inputs,
-	)
+	Ok(Software { name, domain, inputs })
 }
 
 #[derive(Clone, Copy)]
@@ -236,6 +324,20 @@ fn matches_series(actual: &str, series: &str) -> bool
 			.is_some_and(|patch| !patch.is_empty() && patch.bytes().all(|c| c.is_ascii_digit()))
 }
 
+/// Select the API and validate the BSP data before opening a workspace.
+fn settings<'a>(project: &'a Project, selection: Option<(&str, &Domain)>) -> Result<(Adapter, &'a str, String)>
+{
+	let pin = project.vivado.as_deref().context("pin vivado to a release in the root manifest")?;
+	let (adapter, series) = Adapter::select(pin)?;
+	let data = match selection {
+		Some((name, domain)) => {
+			bsp::resolve(adapter, &domain.bsp).with_context(|| format!("domain '{name}' BSP settings"))?
+		}
+		None => String::new(),
+	};
+	Ok((adapter, series, data))
+}
+
 fn run(
 	project: &Project,
 	target: Option<&str>,
@@ -245,8 +347,7 @@ fn run(
 	inputs: Option<(app::Inputs, Product)>,
 ) -> Result<PathBuf>
 {
-	let pin = project.vivado.as_deref().context("pin vivado to a release in the root manifest")?;
-	let (adapter, series) = Adapter::select(pin)?;
+	let (adapter, series, bsp) = settings(project, selection)?;
 	let launcher = adapter.launcher()?;
 	println!("TOOL  Vitis (required: {series}) ({})", launcher.display());
 
@@ -258,8 +359,8 @@ fn run(
 		!work.to_string_lossy().contains(|c: char| c.is_whitespace() || "[]$;{}\"".contains(c)),
 		"Vitis needs a temporary directory without spaces or Tcl metacharacters; check TMPDIR or TEMP"
 	);
-	if let Some((name, domain)) = selection {
-		bsp::prepare(&work, adapter, &domain.bsp).with_context(|| format!("domain '{name}' BSP settings"))?;
+	if !bsp.is_empty() {
+		fs::write(work.join("bsp.txt"), bsp)?;
 	}
 
 	// Resolve all requested tools before starting a potentially lengthy hardware build.

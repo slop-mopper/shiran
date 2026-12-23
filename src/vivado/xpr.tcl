@@ -1,3 +1,7 @@
+# xpr.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # Managed hand-off only. Vivado owns the runs; do not translate a strategy
 # into non-project options or launch any of the runs during export.
 proc project_runs {fileset} {

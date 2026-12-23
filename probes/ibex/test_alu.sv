@@ -1,3 +1,7 @@
+// test_alu.sv
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 // Standalone Verilator reference, not an SV backend for shiran.
 module test_alu;
     import ibex_pkg::*;

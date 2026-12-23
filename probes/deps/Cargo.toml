@@ -2,6 +2,7 @@
 name = "shiran-dependency-probe"
 version = "0.0.0"
 edition = "2024"
+license = "MPL-2.0"
 publish = false
 
 # Keep the parser experiment and its lockfile separate from the CLI workspace.

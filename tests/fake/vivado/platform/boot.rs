@@ -1,3 +1,7 @@
+// boot.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Boot assembly must use the three verified inputs from one fresh build.
 
 #[path = "flash.rs"]

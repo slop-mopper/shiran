@@ -92,15 +92,58 @@ six source inputs were unchanged. No hardware was programmed or booted.
   notices and source availability before redistribution. There was no
   root licence file or Cargo package licence declaration. The locked
   Linux dependency metadata includes `vhdl_syntax` under MPL-2.0.
+  **Follow-up:** see [Linux musl and third-party licences](#linux-musl-and-third-party-licences).
+  Shiran now uses [MPL-2.0](LICENSE), declared in both Cargo manifests.
 - **Configuration:** retain the single TOML entry point, optional fragments,
   local dependencies and tool overrides outside the project. Separate the
   supported schema from proposals in the reference. `sources` shows HDL
   order, not the effective profile, constraints, run settings or software
-  inputs. A tool-free preview of those selections would make review easier.
+  inputs. **Follow-up:** [configuration inspection](README.md#inspect-a-project-without-tools)
+  now covers these selections with `plan`, and `check` validates the root
+  plans without invoking installed tools. [Schema 1](MANIFEST.md#implemented-fields)
+  lists the supported fields separately from design requirements. Tool
+  availability, Tcl behaviour and vendor-specific defaults remain build-time concerns.
 - **Keep experimental claims separate.** Prior GUI and virtual-chain probes
   below do not establish reliable interactive shutdown, physical JTAG,
   ILA/VIO or QSPI operation. The XSim success marker cannot disambiguate a
   subsequent `finish(1)`. Do not use these fixture results as board sign-off.
+
+## Linux musl and third-party licences
+
+The earlier GNU static PIE had no dynamic dependencies, but its link map
+included glibc (`libc.a`, `libm-2.41.a`), `libgcc.a` and `libgcc_eh.a`.
+An ELF dependency check alone cannot distinguish those from musl. Prefer
+the [musl release recipe](README.md#static-linux-release) rather than
+distributing a statically linked glibc build.
+
+On this Linux host the Rust installation was read-only. We verified the
+official `x86_64-unknown-linux-musl` standard library archive against the
+installed stable 1.100.1 manifest and used a temporary target-only
+`--sysroot`. No separate musl compiler was needed. With `cargo +stable
+rustc --release --locked --offline --target x86_64-unknown-linux-musl --
+-C link-arg=-Wl,-Map,<path>` the map showed the target's self-contained
+startup objects, musl `libc.a` and LLVM `libunwind.a`, not the GNU archives
+above. The stripped static PIE had neither an ELF interpreter nor `NEEDED`
+entries. The musl 1.2.5 notice uses the upstream `COPYRIGHT` and the
+`src/stdlib/qsort.c` attribution. Recheck the map and the runtime terms
+for a new target or toolchain.
+
+Both native Linux and musl release tests passed, including the three
+opt-in simulator tests. A copied musl runner printed all four spellings
+of `licences` and checked eight archived project manifests with no tools
+on `PATH`. With NVC 1.23.1 and GHDL 6.0.0 available, the relocated dependency
+fixture passed cold and warm with two cache hits and four nonempty VCDs.
+This did not test Windows, vendor installations on a musl host or hardware.
+
+The [notice check](distribution/notices.py) uses Cargo's normal dependency
+edges for Linux musl and Windows MSVC on x86-64, excluding build-only,
+development and procedural macro dependencies. The union was 72 third-party
+package versions, not 72 distinct licence texts. It checks registry archive
+hashes against the lockfile and uses one shared Apache-2.0 text where that
+option is offered. The linked `vhdl_syntax` 0.2.0 download matched the
+locked archive byte for byte. No parser source archive ships in the runner.
+The inventory is not a legal clearance or a substitute for reviewing
+new terms, modified dependencies, generated code and runtime components.
 
 ## Relocating `shiran export xpr`
 

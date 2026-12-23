@@ -1,3 +1,7 @@
+// options.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Per-application GCC options, independent of the platform and BSP builds.
 
 use std::path::Path;

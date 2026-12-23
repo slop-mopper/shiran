@@ -1,3 +1,7 @@
+// analysis.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Prepare private test directories from successful analysis only.
 
 use std::collections::BTreeMap;

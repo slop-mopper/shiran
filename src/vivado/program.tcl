@@ -1,3 +1,7 @@
+# program.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # Never included in a Hardware Manager GUI session.
 proc use_device {target selected} {
     global action cable device

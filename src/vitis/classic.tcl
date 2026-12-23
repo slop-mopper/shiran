@@ -1,3 +1,7 @@
+# classic.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # Classic Vitis: use HSI for discovery and XSCT for platform generation.
 proc record {path value} {
     set file [open $path w]

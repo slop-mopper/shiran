@@ -1,3 +1,7 @@
+// script.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Convert a validated HDL plan into data for the embedded Tcl driver.
 
 use std::collections::BTreeMap;
@@ -260,7 +264,24 @@ pub(super) fn export_lists(script: &mut String, exports: &Exports<'_>) -> Result
 	Ok(())
 }
 
-/// Resolve all HDL, constraints and overrides before launching the vendor tool.
+/// Inputs shared by all profiles of a target. Keep the checked Tcl data
+/// alongside the HDL plan so inspection never has to parse generated Tcl.
+pub(super) struct Design
+{
+	pub hdl: Plan,
+	data: String,
+	managed: Option<std::path::PathBuf>,
+}
+
+/// Effective overrides and ordered paths for one hardware variant.
+pub(super) struct Variant
+{
+	pub parameters: BTreeMap<String, String>,
+	pub constraints: Vec<String>,
+	data: String,
+}
+
+/// Prepare one driver, including any managed-project copies requested by XPR export.
 pub(super) fn generate(
 	project: &Project,
 	target: &Target,
@@ -270,6 +291,29 @@ pub(super) fn generate(
 	scratch: Option<&Path>,
 	exports: &Exports<'_>,
 ) -> Result<String>
+{
+	let design = prepare(project, target, goal, release, scratch, exports)?;
+	let variant = design.variant(project, target, profile, goal)?;
+	let mut script = design.data;
+	script.push_str(&variant.data);
+	if goal == Goal::ExportXpr {
+		script.push_str(include_str!("xpr.tcl"));
+	} else {
+		script.push_str(include_str!("runs.tcl"));
+		script.push_str(include_str!("build.tcl"));
+	}
+	Ok(script)
+}
+
+/// Resolve the shared HDL once. Only XPR export stages files on disk.
+pub(super) fn prepare(
+	project: &Project,
+	target: &Target,
+	goal: Goal,
+	release: &str,
+	scratch: Option<&Path>,
+	exports: &Exports<'_>,
+) -> Result<Design>
 {
 	let mut script = setup(target, release)?;
 	let managed = if goal == Goal::ExportXpr {
@@ -284,26 +328,6 @@ pub(super) fn generate(
 	};
 
 	let mut plan = plan::compile_order(project, Selection::Target(target))?;
-	let mut constraints = target.constraints.clone();
-	let mut generics = parameters(&target.parameters, &plan)?;
-	if let Some(name) = profile {
-		ensure!(
-			target.profiles.iter().any(|entry| entry == name),
-			"profile '{name}' not enabled for this target"
-		);
-		let profile = project.profiles.get(name).with_context(|| format!("unknown profile '{name}'"))?;
-		generics.extend(parameters(&profile.parameters, &plan).with_context(|| format!("profile '{name}'"))?);
-		constraints.extend_from_slice(&profile.constraints);
-	}
-	ensure!(
-		matches!(goal, Goal::Synth | Goal::ExportXpr) || !constraints.is_empty(),
-		"implementation requires XDC constraints"
-	);
-
-	ensure!(
-		!matches!(goal, Goal::ExportHw { .. }) || !target.bd.is_empty(),
-		"export hw requires a block design for the hardware hand-off"
-	);
 	// Generated wrappers also provide HDL in the top library. Two logical
 	// spellings would hide collisions from the dependency planner.
 	let uses = |name: &str| {
@@ -324,42 +348,70 @@ pub(super) fn generate(
 		super::xpr::stage_hdl(inputs, &mut plan)?;
 	}
 	sources(&mut script, &plan)?;
-
-	// Constraints have intentional precedence. Never sort them like HDL.
-	let mut seen = BTreeSet::new();
-	writeln!(script, "set constraints {{}}")?;
-	for name in constraints {
-		let path = Path::new(&name);
-		ensure!(
-			path.is_relative() && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("xdc")),
-			"expected relative .xdc path: {name}"
-		);
-		let path = project
-			.root
-			.join(path)
-			.canonicalize()
-			.with_context(|| format!("opening constraint {name}"))?;
-		ensure!(path.is_file(), "not a constraint file: {name}");
-		ensure!(seen.insert(path.clone()), "duplicate constraint: {name}");
-		let path = match &managed {
-			Some(inputs) => super::xpr::stage_file(inputs, "xdc", seen.len(), &path)?,
-			None => path,
-		};
-		writeln!(script, "lappend constraints {}", path_word(&path)?)?;
-	}
-	writeln!(script, "set generics {{}}")?;
-	for (key, value) in generics {
-		writeln!(script, "lappend generics -generic {}", word(&format!("{key}={value}"))?)?;
-	}
-
 	run_settings(&mut script, target)?;
-	if managed.is_some() {
-		script.push_str(include_str!("xpr.tcl"));
-	} else {
-		script.push_str(include_str!("runs.tcl"));
-		script.push_str(include_str!("build.tcl"));
+	Ok(Design { hdl: plan, data: script, managed })
+}
+
+impl Design
+{
+	/// Resolve each profile independently, never inheriting an earlier one's overrides.
+	pub(super) fn variant(
+		&self,
+		project: &Project,
+		target: &Target,
+		profile: Option<&str>,
+		goal: Goal,
+	) -> Result<Variant>
+	{
+		let mut constraints = target.constraints.clone();
+		let mut generics = parameters(&target.parameters, &self.hdl)?;
+		if let Some(name) = profile {
+			ensure!(
+				target.profiles.iter().any(|entry| entry == name),
+				"profile '{name}' not enabled for this target"
+			);
+			let profile = project.profiles.get(name).with_context(|| format!("unknown profile '{name}'"))?;
+			generics.extend(parameters(&profile.parameters, &self.hdl).with_context(|| format!("profile '{name}'"))?);
+			constraints.extend_from_slice(&profile.constraints);
+		}
+		ensure!(
+			matches!(goal, Goal::Synth | Goal::ExportXpr) || !constraints.is_empty(),
+			"implementation requires XDC constraints"
+		);
+		ensure!(
+			!matches!(goal, Goal::ExportHw { .. }) || !target.bd.is_empty(),
+			"export hw requires a block design for the hardware hand-off"
+		);
+
+		// Constraints have intentional precedence. Never sort them like HDL.
+		let mut seen = BTreeSet::new();
+		let mut script = String::new();
+		writeln!(script, "set constraints {{}}")?;
+		for name in &constraints {
+			let path = Path::new(name);
+			ensure!(
+				path.is_relative() && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("xdc")),
+				"expected relative .xdc path: {name}"
+			);
+			let path = project
+				.root
+				.join(path)
+				.canonicalize()
+				.with_context(|| format!("opening constraint {name}"))?;
+			ensure!(path.is_file(), "not a constraint file: {name}");
+			ensure!(seen.insert(path.clone()), "duplicate constraint: {name}");
+			let path = match &self.managed {
+				Some(inputs) => super::xpr::stage_file(inputs, "xdc", seen.len(), &path)?,
+				None => path,
+			};
+			writeln!(script, "lappend constraints {}", path_word(&path)?)?;
+		}
+		writeln!(script, "set generics {{}}")?;
+		for (key, value) in &generics {
+			writeln!(script, "lappend generics -generic {}", word(&format!("{key}={value}"))?)?;
+		}
+		Ok(Variant { parameters: generics, constraints, data: script })
 	}
-	Ok(script)
 }
 
 #[cfg(test)]

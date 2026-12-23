@@ -1,3 +1,7 @@
+# unified.py
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 """Run with Vitis Unified's own interpreter, not system Python."""
 
 import os

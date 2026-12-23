@@ -1,3 +1,7 @@
+// mod.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Select and order HDL files without consulting a simulator installation.
 
 mod graph;
@@ -14,6 +18,17 @@ use anyhow::ensure;
 use crate::manifest::Order;
 use crate::manifest::Project;
 use crate::manifest::Selection;
+use crate::manifest::Source;
+
+/// Expand root sets even in library-only projects. Without a consumer
+/// there is no top, synthesis context or cross-set dependency order.
+pub(crate) fn check_sets(project: &Project) -> Result<()>
+{
+	for name in project.sets.keys() {
+		inputs::expand(project, &[Source::Set { project: None, set: name.clone() }])?;
+	}
+	Ok(())
+}
 
 /// Each Verilog-family source is a separate compilation unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

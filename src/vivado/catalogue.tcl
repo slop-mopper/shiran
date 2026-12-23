@@ -1,3 +1,7 @@
+# catalogue.tcl
+# SPDX-License-Identifier: MPL-2.0
+# This file was created by an AI model: gpt-6.3-astra
+
 # get_ipdefs alone also lists IP for other devices and IP Integrator-only
 # blocks. Use Vivado's actual part and HDL support, not a family-name guess.
 proc catalogue {query exact} {

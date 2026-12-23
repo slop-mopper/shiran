@@ -1,3 +1,7 @@
+// listen.v
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 // Observe the same counter with an ILA and an input-only VIO.
 module listen(input wire clk, output wire led);
     reg [7:0] count = 0;

@@ -1,3 +1,7 @@
+// flash.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Explicit Zynq-7000 QSPI programming. A build alone can never initiate a write.
 
 use std::fs;

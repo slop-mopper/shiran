@@ -1,3 +1,7 @@
+// catalogue.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Standalone IP discovery and creation do not need a buildable design.
 
 use std::fmt::Write;

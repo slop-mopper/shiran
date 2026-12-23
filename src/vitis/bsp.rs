@@ -1,8 +1,10 @@
+// bsp.rs
+// SPDX-License-Identifier: MPL-2.0
+// This file was created by an AI model: gpt-6.3-astra
+
 //! Standalone options for the selected application domain, never the FSBL.
 
 use std::fmt::Write;
-use std::fs;
-use std::path::Path;
 
 use anyhow::Result;
 use anyhow::bail;
@@ -12,12 +14,8 @@ use super::Adapter;
 
 /// Validate only the selected domain. Pass one pair of literal tokens per
 /// line in the private workspace; neither interpreter evaluates manifest text.
-pub(super) fn prepare(work: &Path, adapter: Adapter, settings: &toml::Table) -> Result<()>
+pub(super) fn resolve(adapter: Adapter, settings: &toml::Table) -> Result<String>
 {
-	if settings.is_empty() {
-		return Ok(());
-	}
-
 	let mut data = String::new();
 	for (key, value) in settings {
 		match key.as_str() {
@@ -64,6 +62,5 @@ pub(super) fn prepare(work: &Path, adapter: Adapter, settings: &toml::Table) -> 
 			"Unified Vitis requires matching bsp.stdin and bsp.stdout"
 		);
 	}
-	fs::write(work.join("bsp.txt"), data)?;
-	Ok(())
+	Ok(data)
 }
