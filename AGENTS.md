@@ -99,7 +99,9 @@ or machine-specific state may be necessary.
 
 - Inspect relevant code, tests and local changes first. Keep changes focused
   and preserve unrelated work. Keep implementation, tests and documentation
-  together. Stage only relevant files when committing.
+  together.
+- Commit completed work without asking for confirmation. Stage only relevant
+  changes and do not push unless the user explicitly requests it.
 - Use British English in first-party identifiers, comments, documentation,
   messages and tests. Preserve external names, vendor syntax and existing
   public identifiers.
