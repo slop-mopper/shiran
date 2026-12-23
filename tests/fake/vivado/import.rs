@@ -26,6 +26,31 @@ fn fixture() -> Project
 		r#"#!/bin/sh
 set -eu
 test "$*" = '-mode batch -notrace -nojournal -nolog -source build.tcl'
+case "$MODE" in
+    startup)
+        echo "launcher: missing shared library" >&2
+        exit 127 ;;
+    unvalidated|bad-clock)
+        echo "bd soc" >stage.txt
+        echo "2025.2" >version.txt
+        printf '%s\r\n' 'CRITICAL WARNING: [BD 5-339] Unvalidated design; this Tcl file' \
+            '<bd/soc.tcl> may result in errors during validation.' 'WARNING: unrelated'
+        if test "$MODE" = bad-clock; then
+            printf '%s\n' 'ERROR: [BD 41-758] Missing clock:' '/tick/CLK' '' 'SHIRAN: validation failed'
+            exit 1
+        fi
+        echo "SHIRAN: settings"
+        echo "INFO: Exiting Vivado"
+        echo import >completed.txt
+        exit 0 ;;
+    running)
+        mkdir sandbox
+        echo "private data" >sandbox/design.xpr
+        echo "$$" >"$ROOT/ready"
+        sleep 4
+        echo "continued" >"$ROOT/continued" ;;
+esac
+if test "$MODE" = capture; then cp build.tcl "$ROOT/import.tcl"; fi
 grep -Fq 'open_project -read_only $xpr' build.tcl
 grep -Fq 'save_project_as -exclude_run_results' build.tcl
 grep -Fq 'write_bd_tcl -include_layout' build.tcl
@@ -219,5 +244,137 @@ fn never_publish_a_failed_or_malformed_session()
 		let result = cmd.args(["--reference-sources", "--output", "candidate"]).output().unwrap();
 		assert!(!result.status.success(), "{mode}");
 		assert!(!project.0.path().join("candidate").exists());
+		assert_eq!(
+			fs::read_dir(project.0.path().join("temp")).unwrap().count(),
+			0,
+			"{mode}"
+		);
+	}
+}
+
+#[test]
+fn validate_the_private_diagram_before_exporting_its_tcl()
+{
+	let project = fixture();
+	let root = project.0.path();
+	// Capture the actual embedded script rather than checking a source file.
+	success(import(&project, "capture").args(["--copy-sources", "--dry-run"]).output().unwrap());
+	let script = fs::read_to_string(root.join("import.tcl")).unwrap();
+	let mut rest = script.as_str();
+	for step in [
+		"save_project_as -exclude_run_results",
+		"expected one private block design",
+		"open_bd_design $bd",
+		"validate_block $name",
+		"check_messages",
+		"write_bd_tcl -include_layout",
+		"make_wrapper -force",
+	] {
+		rest = rest.split_once(step).unwrap_or_else(|| panic!("missing or out of order: {step}")).1;
+	}
+}
+
+#[test]
+fn multiline_vivado_messages_reach_both_the_live_stream_and_the_final_diagnostic()
+{
+	let project = fixture();
+	for (mode, message) in [
+		(
+			"unvalidated",
+			"CRITICAL WARNING: [BD 5-339] Unvalidated design; this Tcl file\n<bd/soc.tcl> may result in errors during validation.",
+		),
+		("bad-clock", "ERROR: [BD 41-758] Missing clock:\n/tick/CLK"),
+	] {
+		let output = import(&project, mode).args(["--copy-sources", "--output", "candidate"]).output().unwrap();
+		assert!(!output.status.success());
+		let stderr = String::from_utf8(output.stderr).unwrap().replace("\r\n", "\n");
+		let (stream, summary) = stderr.rsplit_once("\nerror: ").unwrap();
+		assert!(stream.contains(message), "{stream}");
+		assert!(summary.contains(message), "{summary}");
+		assert!(
+			!summary.contains("WARNING: unrelated") && !summary.contains("SHIRAN:"),
+			"{summary}"
+		);
+		if mode == "unvalidated" {
+			assert!(stream.ends_with("INFO: Exiting Vivado"));
+		} else {
+			assert!(!summary.contains("CRITICAL WARNING:"));
+		}
+		assert!(!project.0.path().join("candidate").exists());
+	}
+}
+
+#[test]
+fn failed_launch_keeps_only_the_log_and_never_sweeps_other_imports()
+{
+	let project = fixture();
+	let root = project.0.path();
+	project.write("temp/shiran-import-other/owned", "untouched");
+	let output = import(&project, "startup").args(["--reference-sources", "--dry-run"]).output().unwrap();
+	let diagnostic = String::from_utf8_lossy(&output.stderr);
+	assert!(!output.status.success());
+	assert!(diagnostic.contains("Vivado stage 'launch'"));
+	assert!(diagnostic.contains("missing shared library"));
+	assert!(!diagnostic.contains("shiran-import-"), "{diagnostic}");
+	let logs: Vec<_> = fs::read_dir(root.join(".shiran")).unwrap().map(|f| f.unwrap().path()).collect();
+	assert_eq!(logs.len(), 1);
+	assert_eq!(
+		fs::read_to_string(&logs[0]).unwrap(),
+		"launcher: missing shared library\n"
+	);
+	assert!(diagnostic.contains(logs[0].file_name().unwrap().to_str().unwrap()));
+	assert_eq!(fs::read_dir(root.join("temp")).unwrap().count(), 1);
+	assert_eq!(
+		fs::read_to_string(root.join("temp/shiran-import-other/owned")).unwrap(),
+		"untouched"
+	);
+}
+
+#[test]
+fn log_write_failure_does_not_hide_the_launcher_error_or_keep_its_project()
+{
+	let project = fixture();
+	project.write(".shiran", "not a directory");
+	let output = import(&project, "startup").args(["--copy-sources", "--dry-run"]).output().unwrap();
+	let diagnostic = String::from_utf8_lossy(&output.stderr);
+	assert!(!output.status.success());
+	assert!(diagnostic.contains("could not save the import log"));
+	assert!(diagnostic.contains("Vivado stage 'launch'") && diagnostic.contains("missing shared library"));
+	assert_eq!(fs::read_dir(project.0.path().join("temp")).unwrap().count(), 0);
+}
+
+#[test]
+fn interrupted_import_stops_the_launcher_and_removes_its_private_project()
+{
+	use std::process::Stdio;
+	use std::time::Duration;
+
+	use nix::errno::Errno;
+	use nix::sys::signal::Signal;
+	use nix::sys::signal::kill;
+	use nix::unistd::Pid;
+
+	for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP] {
+		let project = fixture();
+		let root = project.0.path();
+		let child = import(&project, "running")
+			.args(["--copy-sources", "--output", "candidate"])
+			.stdout(Stdio::null())
+			.stderr(Stdio::piped())
+			.spawn()
+			.unwrap();
+		// Wait until the launcher has actually created a private project.
+		let launcher = (0..400)
+			.find_map(|_| {
+				std::thread::sleep(Duration::from_millis(5));
+				fs::read_to_string(root.join("ready")).ok()?.trim().parse::<i32>().ok()
+			})
+			.expect("fake Vivado not ready");
+		kill(Pid::from_raw(child.id() as i32), signal).unwrap();
+		expect_error(child.wait_with_output().unwrap(), "import interrupted");
+		assert_eq!(kill(Pid::from_raw(launcher), None), Err(Errno::ESRCH));
+		assert!(!root.join("candidate").exists());
+		assert!(!root.join(".shiran").exists());
+		assert_eq!(fs::read_dir(root.join("temp")).unwrap().count(), 0);
 	}
 }

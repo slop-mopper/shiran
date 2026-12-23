@@ -4,6 +4,8 @@
 
 //! Resolve external tools and run each stage with a log and a wall-clock watchdog.
 
+pub(crate) mod interrupt;
+
 use std::fs::File;
 use std::io::Read;
 use std::io::Seek;
@@ -146,9 +148,38 @@ pub(crate) fn execute(command: Command, dir: &Path, stage: &str, limit: Duration
 	run(command, dir, stage, limit, &mut std::io::stderr())
 }
 
-fn run(mut command: Command, dir: &Path, stage: &str, limit: Duration, stream: &mut impl Write) -> Result<String>
+fn run(command: Command, dir: &Path, stage: &str, limit: Duration, stream: &mut impl Write) -> Result<String>
+{
+	run_logged(command, dir, stage, limit, stream, Log::Retained)
+}
+
+/// Stream a tool running in temporary storage. The caller handles any
+/// diagnostic log worth retaining; never advertise a disappearing path.
+pub(crate) fn execute_temporary(command: Command, dir: &Path, stage: &str, limit: Duration) -> Result<String>
+{
+	run_logged(command, dir, stage, limit, &mut std::io::stderr(), Log::Temporary)
+}
+
+enum Log
+{
+	Retained,
+	Temporary,
+}
+
+fn run_logged(
+	mut command: Command,
+	dir: &Path,
+	stage: &str,
+	limit: Duration,
+	stream: &mut impl Write,
+	retention: Log,
+) -> Result<String>
 {
 	let log = dir.join(format!("{stage}.log"));
+	let hint = || match retention {
+		Log::Retained => format!("; see {}", log.display()),
+		Log::Temporary => String::new(),
+	};
 	let output = File::create(&log)?;
 	let mut reader = File::open(&log)?;
 	let started = Instant::now();
@@ -158,6 +189,7 @@ fn run(mut command: Command, dir: &Path, stage: &str, limit: Duration, stream: &
 	if command.get_current_dir().is_none() {
 		command.current_dir(dir);
 	}
+	interrupt::check()?;
 	let mut child = command
 		.stdin(Stdio::null())
 		.stdout(output.try_clone()?)
@@ -170,17 +202,18 @@ fn run(mut command: Command, dir: &Path, stage: &str, limit: Duration, stream: &
 		if let Some(status) = child.try_wait()? {
 			let _ = std::io::copy(&mut reader, stream);
 			if !status.success() {
-				bail!("{stage} failed ({status}); see {}", log.display());
+				bail!("{stage} failed ({status}){}", hint());
 			}
 			break;
 		}
 
 		// GHDL may start a separate native simulation executable. Killing
 		// the launcher alone would leave that simulation running.
-		if started.elapsed() >= limit {
+		if interrupt::check().is_err() || started.elapsed() >= limit {
 			let _ = child.kill();
 			child.wait()?;
-			bail!("{stage} timed out after {limit:?}; see {}", log.display());
+			interrupt::check()?;
+			bail!("{stage} timed out after {limit:?}{}", hint());
 		}
 
 		let count = reader.read(&mut buffer)?;

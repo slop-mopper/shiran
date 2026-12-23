@@ -172,6 +172,7 @@ proc export_designs {exports} {
     file mkdir ip bd
     foreach entry $exports {
         lassign $entry kind name
+        stage "$kind $name"
         if {$kind eq "ip"} {
             set ip [get_ips -quiet $name]
             if {[llength $ip] != 1 || [get_property NAME $ip] ne $name || [get_property IS_LOCKED $ip]} {
@@ -184,7 +185,11 @@ proc export_designs {exports} {
                 error "expected one private block design: $name"
             }
             open_bd_design $bd
-            if {[current_bd_design] ne $name} { error "wrong current diagram for $name" }
+            # An archived project may have no generated products. Validate
+            # and save the private diagram here, not implicitly in make_wrapper
+            # after write_bd_tcl has already reported BD 5-339.
+            validate_block $name
+            check_messages
             if {[llength [get_bd_cells -quiet -hier -filter {TYPE == module}]]} {
                 emit review "RTL module references in block design $name"
             }

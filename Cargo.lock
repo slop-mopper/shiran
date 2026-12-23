@@ -604,6 +604,7 @@ dependencies = [
  "clap",
  "command-group",
  "glob",
+ "nix 0.27.1",
  "roxmltree",
  "serde",
  "sv-parser",
@@ -611,6 +612,7 @@ dependencies = [
  "tempfile",
  "toml",
  "vhdl_syntax",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

@@ -236,6 +236,7 @@ fn review_candidate(dir: &Path, kind: &str, module: &str) -> Result<()>
 enum Mode
 {
 	Batch,
+	Import,
 	Catalogue,
 	Hardware,
 	Debug,
@@ -257,6 +258,7 @@ fn launch<T>(
 	fs::create_dir_all(&output)?;
 	let prefix = match mode {
 		Mode::Batch => "build-",
+		Mode::Import => unreachable!("imports use private temporary storage"),
 		Mode::Catalogue => "catalogue-",
 		Mode::Hardware => "hardware-",
 		Mode::Debug => "debug-",
@@ -287,7 +289,7 @@ fn launch_in<T>(
 ) -> Result<T>
 {
 	let (source, log) = match mode {
-		Mode::Batch => ("build.tcl", "vivado.log"),
+		Mode::Batch | Mode::Import => ("build.tcl", "vivado.log"),
 		Mode::Catalogue => ("catalogue.tcl", "vivado.log"),
 		Mode::Hardware => ("hardware.tcl", "vivado.log"),
 		Mode::Debug => ("hardware.tcl", "debug.log"),
@@ -302,7 +304,9 @@ fn launch_in<T>(
 			println!("{line}");
 		}
 	};
-	status(format!("Artefacts: {}", dir.display()));
+	if !matches!(mode, Mode::Import) {
+		status(format!("Artefacts: {}", dir.display()));
+	}
 	status(format!(
 		"TOOL  Vivado (required: {release}) ({})",
 		executable.path.display()
@@ -312,7 +316,7 @@ fn launch_in<T>(
 	// are Tcl data, not shell arguments, even when using vivado.bat.
 	let mut command = executable.vivado_command();
 	match mode {
-		Mode::Batch | Mode::Catalogue | Mode::Hardware => {
+		Mode::Batch | Mode::Import | Mode::Catalogue | Mode::Hardware => {
 			command.args(["-mode", "batch", "-notrace", "-nojournal", "-nolog"])
 		}
 		// In GUI mode the Tcl Console is not mirrored to stdout.
@@ -321,10 +325,22 @@ fn launch_in<T>(
 	command.args(["-source", source]);
 
 	let limit = if matches!(mode, Mode::Hardware) { 300 } else { 12 * 3600 };
-	let result = process::execute(command, dir, "vivado", Duration::from_secs(limit));
+	let execute = if matches!(mode, Mode::Import) {
+		process::execute_temporary
+	} else {
+		process::execute
+	};
+	let result = execute(command, dir, "vivado", Duration::from_secs(limit));
 	let actual = fs::read_to_string(dir.join("version.txt")).unwrap_or_default();
 	let stage = fs::read_to_string(dir.join("stage.txt")).unwrap_or_else(|_| "launch".into());
-	let diagnostic = || format!("Vivado stage '{}'; see {}", stage.trim(), dir.join(log).display());
+	let diagnostic = || {
+		let label = format!("Vivado stage '{}'", stage.trim());
+		if matches!(mode, Mode::Import) {
+			label
+		} else {
+			format!("{label}; see {}", dir.join(log).display())
+		}
+	};
 	if !actual.is_empty() {
 		ensure!(
 			actual.trim() == release,
@@ -336,6 +352,10 @@ fn launch_in<T>(
 	}
 	result.with_context(|| match mode {
 		Mode::Batch | Mode::Catalogue | Mode::Hardware => format!("Vivado stage '{}'", stage.trim()),
+		Mode::Import => match log_diagnostic(dir).ok().flatten() {
+			Some(message) => format!("{}: {message}", diagnostic()),
+			None => diagnostic(),
+		},
 		Mode::Editor(_) | Mode::Debug => diagnostic(),
 	})?;
 	ensure!(!actual.is_empty(), "{}: no Vivado version reported", diagnostic());
@@ -362,19 +382,57 @@ fn verify_completion(dir: &Path, goal: Goal) -> Result<()>
 /// must not publish its results. Errors always stop the current operation.
 fn session_result(dir: &Path, expected: &str) -> Result<Option<String>>
 {
-	let log = BufReader::new(fs::File::open(dir.join("vivado.log"))?);
-	let mut warning = None;
-	for line in log.split(b'\n') {
-		let line = line?;
-		if line.starts_with(b"ERROR:") {
-			bail!("{}", String::from_utf8_lossy(&line));
-		}
-		if warning.is_none() && line.starts_with(b"CRITICAL WARNING:") {
-			warning = Some(String::from_utf8_lossy(&line).into_owned());
-		}
+	let issue = log_diagnostic(dir)?;
+	if let Some(message) = &issue
+		&& message.starts_with("ERROR:")
+	{
+		bail!("{message}");
 	}
 	let completed = fs::read_to_string(dir.join("completed.txt")).context("missing build completion record")?;
 	ensure!(completed.trim() == expected, "wrong build completion record");
+	Ok(issue)
+}
+
+/// Prefer the first error over any earlier critical warning. A Vivado
+/// message can put the actual path or pin list on the following lines.
+fn log_diagnostic(dir: &Path) -> Result<Option<String>>
+{
+	let log = BufReader::new(fs::File::open(dir.join("vivado.log"))?);
+	let mut lines = log.split(b'\n').peekable();
+	let mut warning = None;
+	while let Some(line) = lines.next() {
+		let line = line?;
+		let error = line.starts_with(b"ERROR:");
+		if !error && (warning.is_some() || !line.starts_with(b"CRITICAL WARNING:")) {
+			continue;
+		}
+
+		// Bound the summary, not the transcript. Leave the next labelled
+		// message for the outer loop, especially an ERROR after a warning.
+		let mut message = String::from_utf8_lossy(&line).trim_end().to_owned();
+		while let Some(Ok(next)) = lines.peek() {
+			let text = String::from_utf8_lossy(next);
+			let text = text.trim_end();
+			if text.is_empty()
+				|| text
+					.split_once(':')
+					.is_some_and(|(label, _)| label.bytes().all(|c| c.is_ascii_alphabetic() || c == b' '))
+			{
+				break;
+			}
+			if message.len() + text.len() > 4096 {
+				message.push_str("\n…");
+				break;
+			}
+			message.push('\n');
+			message.push_str(text);
+			lines.next();
+		}
+		if error {
+			return Ok(Some(message));
+		}
+		warning = Some(message);
+	}
 	Ok(warning)
 }
 

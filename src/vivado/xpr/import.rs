@@ -20,6 +20,7 @@ use super::inputs::stage_headers;
 use super::inventory::Inventory;
 use crate::manifest::Project;
 use crate::plan::Language;
+use crate::process::interrupt;
 use crate::tools::Local;
 use crate::vivado;
 use crate::vivado::Mode;
@@ -48,17 +49,20 @@ pub(crate) fn import_xpr(path: &Path, copy: bool, dry_run: bool, output: Option<
 		include_str!("import.tcl")
 	);
 
+	interrupt::install().context("installing import interrupt handler")?;
 	let session = tempfile::Builder::new().prefix("shiran-import-").tempdir()?;
-	let result = vivado::launch_in(session.path(), &executable, &release, Mode::Batch, script, |dir| {
+	let result = vivado::launch_in(session.path(), &executable, &release, Mode::Import, script, |dir| {
 		if let Some(message) = vivado::session_result(dir, "import")? {
 			anyhow::bail!("{message}");
 		}
 		Inventory::read(dir)
 	});
-	let mut data = match result {
-		Ok(data) => data,
-		Err(error) => return Err(error.context(format!("import logs: {}", session.keep().display()))),
-	};
+	interrupt::check()?;
+	let mut data = result.map_err(|error| match save_log(session.path()) {
+		Ok(Some(path)) => error.context(format!("import log: {}", path.display())),
+		Ok(None) => error,
+		Err(reason) => error.context(format!("could not save the import log: {reason}")),
+	})?;
 
 	// Stage beside the destination, not inside a random level of nesting:
 	// relative references must point to the same inputs after publication.
@@ -76,6 +80,8 @@ pub(crate) fn import_xpr(path: &Path, copy: bool, dry_run: bool, output: Option<
 	let root = candidate.path().canonicalize()?;
 	let manifest = root.join("shiran.toml");
 	let text = generate(&data, &release, session.path(), &root, copy)?;
+	session.close().context("removing the temporary Vivado import project")?;
+	interrupt::check()?;
 	fs::write(&manifest, &text)?;
 	if let Err(error) = Project::load(&manifest).and_then(|project| vivado::check(&project)) {
 		data.review.push(format!("checking imported target: {error:#}"));
@@ -91,6 +97,7 @@ pub(crate) fn import_xpr(path: &Path, copy: bool, dry_run: bool, output: Option<
 		data.blocks.len(),
 		if copy { "copy sources" } else { "reference sources" }
 	);
+	interrupt::check()?;
 	let incomplete = !data.review.is_empty();
 	if dry_run {
 		for source in &data.sources {
@@ -117,11 +124,32 @@ pub(crate) fn import_xpr(path: &Path, copy: bool, dry_run: bool, output: Option<
 			"shiran.toml"
 		};
 		check_destination(output)?;
+		interrupt::check()?;
 		fs::rename(candidate.path(), output).with_context(|| format!("publishing {}", output.display()))?;
 		println!("Candidate: {}", output.join(name).display());
 	}
 	ensure!(!incomplete, "incomplete import; manual review required");
 	Ok(())
+}
+
+/// A failed import may contain an entire private copy of the GUI project.
+/// Retain only the tool transcript, never the project or its generated files.
+fn save_log(session: &Path) -> std::io::Result<Option<PathBuf>>
+{
+	let source = session.join("vivado.log");
+	if !source.try_exists()? {
+		return Ok(None);
+	}
+	let metadata = source.symlink_metadata()?;
+	if !metadata.is_file() || metadata.len() == 0 {
+		return Ok(None);
+	}
+	let mut input = fs::File::open(source)?;
+	fs::create_dir_all(".shiran")?;
+	let mut log = tempfile::Builder::new().prefix("import-").suffix(".log").tempfile_in(".shiran")?;
+	std::io::copy(&mut input, &mut log)?;
+	let (_, path) = log.keep()?;
+	Ok(Some(path))
 }
 
 /// The product comment is a launcher hint, not a parser for XPR semantics.

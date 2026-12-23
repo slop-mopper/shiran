@@ -1331,6 +1331,19 @@ rather than trying to interpret the rest of the XML.
   exports. A dry run under a path with spaces left the original file
   inventory and contents unchanged, as did a reference import with BD
   products already generated.
+- A saved `xczu48dr-fsvg1517-2-e` counter diagram without validation
+  or output products reproduced `BD 5-339` at `write_bd_tcl`. This was
+  a warning on 2021.1_AR76780 and 2023.1 but **critical** on 2025.2.
+  `make_wrapper` triggered validation too late. Validating and saving
+  the private diagram **before** Tcl export removed the warning; all
+  three copied projects passed `check` and fresh synthesis. A 2025.2
+  reference dry run with a PS, VIO and standalone counter also passed.
+  Original project and source hashes matched after the probes.
+- On the failing 2025.2 fixture, captured stderr contained the complete
+  transcript through Vivado exit. Only the final repeated diagnostic
+  stopped at the first newline. Keep continuation lines in the summary:
+  a disconnected clock control now fails at `bd soc` before export and
+  reports `/tick/CLK` on the line after `BD 41-758`.
 - `create_ip_run` moved a standalone counter XCI from `DesignSrcs` to
   `BlockSrcs`. Include that IP but do not count its out-of-context runs
   as project alternatives. A 2025.2 fixture with six runs (main pair,

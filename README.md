@@ -340,8 +340,16 @@ publishing it. Otherwise `--output` must be a **new directory** under an
 existing parent. Both modes run the Vivado release named in the XPR header
 (`SHIRAN_VIVADO`, `shiran.local.toml` beside the XPR, or `PATH`). Shiran
 opens the original read-only and uses a private project copy for IP and
-block-design export. It does not run synthesis, upgrade IP or write back
-to the XPR. Vendor failures can leave a temporary directory for diagnosis.
+block-design export. Even in a dry run, it validates and saves each block
+design **in the copy** before exporting Tcl. It does not run synthesis,
+upgrade IP or write back to the original project.
+
+Shiran removes the private project after success, failure or Ctrl+C.
+On a Vivado or inventory failure, a non-empty tool log is saved as
+`.shiran/import-*.log` in the **current directory**, even for a dry run.
+On Linux, `SIGTERM` and `SIGHUP` also request cleanup. A forced kill
+(`SIGKILL`) or power loss can still leave temporary files behind. Shiran
+does not sweep other import directories, which may belong to active runs.
 
 **Multiple run pairs are unsupported.** Only the active implementation
 run and its active synthesis parent become a target. Shiran warns and
