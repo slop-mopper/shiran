@@ -248,7 +248,11 @@ pub(super) fn run(job: &Job<'_>, vivado: &Launcher, work: &Path, waves: bool) ->
 	}
 	// Only a validated integer duration with a known unit can reach Tcl.
 	let duration = job.options.simulation_time.as_deref().unwrap_or("all");
-	writeln!(script, "run {duration}\nquit")?;
+	writeln!(script, "run {duration}")?;
+	// With --onfinish quit a real finish exits inside `run`. If Tcl
+	// regains control, even a bench that printed a finish diagnostic
+	// has only reached a limit or run out of events.
+	script.push_str("puts \"Shiran: incomplete: simulation returned without finish at [current_time]\"\nexit 1\n");
 	fs::write(work.join("run.tcl"), &script)?;
 	if scratch.is_some() {
 		fs::write(cwd.join("run.tcl"), script)?;
@@ -281,6 +285,8 @@ fn completion(log: &Path, marker: &str, top: Top) -> Result<()>
 				.any(|prefix| line.starts_with(prefix)),
 			"simulation error: {line}"
 		);
+		// A stop also quits XSim with status zero, without returning to Tcl.
+		ensure!(!line.starts_with("$stop called at time"), "incomplete: {line}");
 		if line.starts_with("$finish called at time") {
 			finished = reported;
 		} else if (top != Top::Module && line == note) || (top != Top::Vhdl && line == marker) {

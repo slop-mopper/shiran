@@ -83,6 +83,10 @@ esac
 case "${MODE:-ok}" in
     hang) sleep 10 ;;
     silent) exit 0 ;;
+    conflict)
+        echo 'simulation finished @1ns'
+        echo "$LAST"
+        exit 0 ;;
     stop) echo 'simulation stopped by --stop-time @200ns'; exit 0 ;;
     report) echo '** Note: 0ms+0: FINISH called'; echo '   Process :demo:_p0 at unit.vhd:1'; exit 0 ;;
 esac
@@ -166,6 +170,23 @@ fn failures_and_missing_completion_are_not_passes()
 		assert!(String::from_utf8_lossy(&output.stderr).contains("0 passed, 2 failed"));
 		expect_error(output, message);
 	}
+}
+
+#[test]
+fn ghdl_terminal_diagnostic_takes_precedence_over_bench_output()
+{
+	let project = Project::new(SETTINGS);
+	let mut command = project.with_tools();
+	command.args(["test", "--simulator", "ghdl"]).env("MODE", "conflict");
+	for last in [
+		"simulation stopped @2ns",
+		"./demo:info: simulation stopped by --stop-time @200ns",
+		"./demo:info: simulation stopped @2ns by --stop-delta=500",
+		"simulation finished @2ns with status 256",
+	] {
+		expect_error(command.env("LAST", last).output().unwrap(), "incomplete");
+	}
+	success(command.env("LAST", "simulation finished @2ns with status 0").output().unwrap());
 }
 
 const REPEATED: &str = r#"

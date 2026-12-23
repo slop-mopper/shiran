@@ -58,7 +58,10 @@ or machine-specific state may be necessary.
   such as `Explore`) configurable in the project. Preserve vendor defaults
   for settings the project does not override.
 - Require at least one project-declared simulator to run a test. Do not
-  infer one from installed tools. The completion contract is still open.
+  infer one from installed tools. Require a clean exit and a successful
+  finish, not a stop, quiet end or timeout. NVC and GHDL need no marker.
+  XSim also requires an exact success message before finish; reject error
+  diagnostics anywhere in the simulation log.
 - Track design intent: HDL, constraints, testbenches, software sources and the
   inputs needed to recreate IP and block designs. Preserve meaningful ordering
   such as constraint precedence. Avoid timestamps, absolute paths and

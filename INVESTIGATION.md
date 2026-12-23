@@ -125,9 +125,9 @@ Vivado installation directory from `shiran.local.toml`:
 These were version checks, not cross-release reconstruction of the
 2023.1 BD. They created no `.shiran` output. A separate `boot service`
 on the matching 2023.1 fixture produced `BOOT.BIN` without changing the
-seven checked inputs, including the local file. Bootgen warned of partition
-range overlaps involving the bitstream. This was an assembly check only,
-not validation of the memory map or a physical boot.
+seven checked inputs, including the local file. See the
+[Bootgen overlap investigation](#bootgen-overlap-warnings) for the two
+bitstream warnings. This was an assembly check, not a physical boot.
 
 A single local file with all three entries selected the right XSim
 siblings for `test mixed --waves` on each release. The 2025.2 entry alone
@@ -594,6 +594,44 @@ XSim `--maxdeltaid 100`: 2 and `FATAL_ERROR`). The clock-only case without
 a simulated time limit hit an external one-second timeout on NVC and GHDL.
 Use separate simulated-time, delta-cycle and wall-clock guards.
 
+### Completion rule follow-up
+
+On Linux, ran a copied debug executable from `c902515` against temporary
+VHDL-2008 and SystemVerilog cases. Used a 10 ns HDL limit, 100 delta
+cycles and a 40 s wall limit. The 24 VHDL cases on each of NVC 1.23.1 and
+GHDL 6.0.0 LLVM and 35 cases on each of XSim 2021.1_AR76780, 2023.1 and
+2025.2 included deliberate failures and misleading output. These are
+runner verdicts, not just process statuses:
+
+- NVC and GHDL passed unmarked `finish` and `finish(0)`. Both rejected
+  `finish(1)`, `finish(256)` (zero process exit on this host), `stop(0)`,
+  a quiet end, a clock reaching the time limit, and a delta loop.
+  All three backends accepted a correctly signalled pass at exactly
+  10 ns and rejected one scheduled for 11 ns. Warnings alone did not fail
+  a completed test.
+- XSim accepted existing messages via `xsim_pass`. Assertion errors
+  before or after the message, including an error in an SV `final`
+  block, failed. With the same VHDL note and the same call site
+  `std.env.finish(which-30)`, values 30 and 31 produced byte-identical
+  output between the Tcl run command and `exit 0` on each release.
+  Both passed. Do not infer success from `$finish` alone or print the
+  success message before deciding the result.
+- A module displaying the marker and the literal text
+  `$finish called at time : 1 ns` before idling also passed incorrectly.
+  Under `--onfinish quit`, a real finish exits inside `run`. Returning
+  from either `run 10ns` or `run all` now explicitly fails the Tcl
+  script. `$stop` can quit directly with status zero, so reject its
+  diagnostic independently. Rechecked 11 cases with waves per release,
+  including the printed finish before idle, time limit and stop. On
+  2021.1 the boundary case crashed during XSim shutdown (status 139)
+  after the finish message. Shiran rejected it; a separate retry passed.
+- GHDL TextIO can print a line identical to a successful finish. Four
+  cases then stopped, hit a time or delta limit, or called `finish(256)`.
+  All four previously passed and now fail: the last terminal diagnostic
+  takes precedence. Printing the exact line and simply going quiet still
+  produces the same stdout and exit status as a genuine finish. These
+  diagnostics assume trusted benches, not authenticated output.
+
 ### Waveforms and launch cost
 
 The four-bit counter adds three every 10 ns. Both open-source VCD dumps
@@ -643,7 +681,7 @@ the shared process watchdog. No XSim snapshot reuse was assumed.
 `--onfinish stop` and Tcl `catch {run 1sec}` on 2023.1 still returned
 the same result for `finish` and `finish(1)`. With `--onfinish quit` all
 three releases also printed `$finish` after severity `failure`. The
-provisional contract therefore requires the bench to report success on
+first-release contract therefore requires the bench to report success on
 the passing path only. Match the exact `Note:` message and a subsequent
 `$finish`, reject error diagnostics anywhere in the transcript and
 require a successful process exit. This cannot distinguish a bench that
@@ -721,7 +759,7 @@ or Windows compatibility.
 original five examples were checked with literal, ordered sources. The
 revised proposal supersedes that assumption: **HDL dependency inference
 is required by default for the first release**. Tests require a declared
-simulator; their exact completion contract remains open.
+simulator and follow the [first-release completion rule](#completion-rule-follow-up).
 
 One-off checks on Linux with Python 3.13.5 `tomllib` parsed all ten TOML
 blocks in the six examples. No shiran loader, resolver or CLI exists yet.
@@ -922,8 +960,8 @@ root Cargo package now implements `sources` and `test` for VHDL-2008.
   normalises seconds for HDL time. A plain NVC `report "FINISH called"`
   produced the same first diagnostic line as `std.env.finish`, but no
   `Procedure FINISH` frame. The runner checks for that frame. The pass
-  rule uses the last 32 KiB of the simulation log and remains provisional,
-  not a portable HDL completion protocol. In a separate signal-free bench
+  check uses the last 32 KiB of the simulation log and depends on the
+  simulator's diagnostic format. In a separate signal-free bench
   NVC failed to open its temporary FST during VCD export; a bench with a
   toggling clock worked. The runner reports the tool failure.
 - Built the root release with target-only `+crt-static` for
@@ -1816,6 +1854,59 @@ Both classic versions returned success for `bootgen -read` on a copy
 truncated to 64 KiB. Shiran therefore checks declared ranges against
 the file size. It does not parse success messages, reconstruct payloads
 or prescribe partition counts, alignment or padding.
+
+### Bootgen overlap warnings
+
+**The two 2023.1 warnings involving `design.bit.0` are false positives
+for this plain Zynq-7000 fixture.** Keep the vendor linker scripts and
+the order FSBL → bitstream → application. Do not suppress overlap warnings.
+
+Rebuilt `shiran boot service` on Linux with the same C application and
+release-matched PS7 exports on 2021.1_AR76780, 2023.1 and 2025.2.
+Then ran each Bootgen directly with **identical 2023.1 inputs** to
+isolate the tool version. All three produced a byte-for-byte match to
+Shiran's 2023.1 `BOOT.BIN`. This comparison is not between independent
+Vivado builds. Counts below are memory overlap warnings; all 12 assemblies
+exited zero. The variants were temporary BIFs, not new Shiran options.
+
+| Partitions in order | 2021.1 | 2023.1 | 2025.2 |
+| --- | ---: | ---: | ---: |
+| FSBL, bitstream, application | 0 | 2 | 0 |
+| FSBL, bitstream | 0 | 1 | 0 |
+| FSBL, application | 0 | 0 | 0 |
+| FSBL, application, second copy at the same DDR address | 0 | 1 | 1 |
+
+Three different ranges matter:
+
+- **File offsets.** `bootgen -arch zynq -read BOOT.BIN` reports partition
+  offsets and lengths in words. The 2023.1 payloads occupy disjoint byte
+  ranges `[0x1700, 0x11708)`, `[0x11740, 0x3ed240)` and
+  `[0x3ed240, 0x3f5248)`. Checked all three builds for non-overlapping
+  storage and compared the stored CPU data with the ELF load segments.
+- **CPU memory.** `readelf -lW` showed disjoint `PT_LOAD` memory ranges
+  including zero-filled space. On 2023.1 the FSBL uses on-chip memory
+  `[0, 0x13440)` and `[0xffff0000, 0xffffd400)`; the application uses
+  DDR `[0x100000, 0x10d840)`.
+- **FPGA configuration.** The bitstream header has attribute `0x20`
+  (PL), nominal load address zero and length `0x3dbb00` bytes.
+  [Bootgen 2023.1](https://github.com/Xilinx/bootgen/blob/xilinx_v2023.1/partitionheadertable.cpp)
+  compares that nominal range with both CPU partitions in
+  `PartitionHeaderTable::Link`. [2025.2](https://github.com/Xilinx/bootgen/blob/xilinx_v2025.2/common/src/partitionheadertable.cpp)
+  excludes PL partitions from this comparison.
+
+Checked the installed `zynq_fsbl` sources and generated ARM ELFs on all
+three releases. The FSBL's
+[`PartitionMove`](https://github.com/Xilinx/embeddedsw/blob/xilinx_v2023.1/lib/sw_apps/zynq_fsbl/src/image_mover.c)
+can read the plain bitstream directly from linear storage. For non-linear
+storage it stages the data at `DDR_TEMP_START_ADDR`, here
+`[0x100000, 0x4dbb00)`, within the declared DDR. `PcapLoadPartition`
+in `pcap.c` sends it to the fabric, not to RAM at address zero, and
+waits for transfer and configuration completion. Only then does the FSBL
+load the application, so reuse of the start of DDR is intentional.
+
+These checks do not validate a physical boot, fitted DDR, custom loaders
+or other partition orders. Neither a successful exit nor silence from
+Bootgen rules out a real CPU memory collision, as the duplicate ELF shows.
 
 ### Validator review and JTAG probes
 

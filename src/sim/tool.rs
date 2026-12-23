@@ -83,18 +83,25 @@ impl Simulator
 		command
 	}
 
-	/// Provisional positive evidence after a zero exit. Both tools can reach
+	/// Check for a successful finish after a zero exit. Both tools can reach
 	/// a time limit with status zero, and NVC may do so without a diagnostic.
 	pub(super) fn finished(self, log: &str) -> bool
 	{
 		match self {
-			Self::Ghdl => log.lines().any(|line| {
-				let Some(message) = line.strip_prefix("simulation finished @") else {
+			Self::Ghdl => {
+				// TextIO shares stdout with GHDL. A printed finish line must
+				// not mask a subsequent stop, limit or non-zero finish status.
+				let terminal = log.lines().rev().find(|line| {
+					line.starts_with("simulation finished @")
+						|| line.starts_with("simulation stopped ")
+						|| line.contains(":info: simulation stopped ")
+				});
+				let Some(message) = terminal.and_then(|line| line.strip_prefix("simulation finished @")) else {
 					return false;
 				};
 				let time = message.strip_suffix(" with status 0").unwrap_or(message);
 				time.starts_with(|c: char| c.is_ascii_digit()) && !time.contains(char::is_whitespace)
-			}),
+			}
 			Self::Nvc => {
 				// A user `report "FINISH called"` produces the same first
 				// line as std.env.finish. Require the procedure frame too.

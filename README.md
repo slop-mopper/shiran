@@ -957,6 +957,13 @@ Bootgen. This catches truncation, **not** whether the image will boot.
 Review vendor warnings and the board's PS7, DDR and pin configuration
 before using an image.
 
+Bootgen 2023.1 can report that `design.bit.0` overlaps both `fsbl.elf.0`
+and `application.elf.0`. In the [Zynq fixture](INVESTIGATION.md#bootgen-overlap-warnings)
+these are false positives: the FSBL configures the FPGA before loading
+the application. Do not move the application or reorder the partitions
+to silence these warnings. Investigate any overlap between CPU images
+separately.
+
 ### Programme Zynq-7000 QSPI flash (experimental)
 
 Use a project configured for **your board**, not the toolchain fixture.
@@ -1025,12 +1032,17 @@ error, missing tool or failed pair returns non-zero.
 | `simulation_time` | No HDL time bound | Positive integer in `fs`, `ps`, `ns`, `us`, `ms`, `s` or `sec` |
 | `delta_cycles` | `10000` | Positive integer |
 
-End a passing VHDL bench with `std.env.finish` or `std.env.finish(0)`. The
-runner checks for the simulator's finish diagnostic **and** a zero exit.
-An assertion of severity `error` or higher, expiry of a limit, `std.env.stop`
-or a quiet end without a finish is not a pass. This policy is provisional
-and depends on the diagnostic formats of the tested tools. NVC and GHDL
-need no special report string or testbench library.
+**What counts as a pass?** Shiran requires a successful tool exit and
+evidence that the bench finished, not just that the simulator stopped.
+An assertion of severity `error` or higher, a stop, running out
+of events or hitting a limit without finishing is not a pass. A finish
+executed exactly at the time bound counts.
+
+On NVC and GHDL, end a passing VHDL bench with `std.env.finish` or
+`std.env.finish(0)`. No special report string or library is needed.
+Use an assertion error or failure for a failed check, not `std.env.stop`.
+Shiran recognises the tested tools' diagnostics. Avoid printing imitations
+of them: GHDL writes finish messages to the same stream as VHDL TextIO.
 
 ### XSim
 
@@ -1069,9 +1081,14 @@ $finish;
 
 If the bench already reports success, set `xsim_pass = "STEPPER_COMPLETE"`
 in `[simulation]` or `[test.NAME]` to match its exact message instead.
-Do not print the message before all checks pass: XSim does not expose
-the finish status. Shiran scans the whole simulation log for error,
-failure and fatal diagnostics, even if a success message follows.
+Only print it after all checks pass. On the tested XSim releases a note
+followed by VHDL `finish(1)` looks just like the same note followed by
+`finish(0)`. In Verilog, the argument to `$finish` controls diagnostic
+output, not pass/fail; use `$error` or `$fatal` in SystemVerilog.
+
+Shiran scans the simulation log for error, failure and fatal diagnostics,
+even if a success message follows. A `$stop` or a return to the batch
+script without finishing fails the run, even after the success message.
 
 For example, a module bench with a local header directory, two macros,
 a top parameter and a run-time argument can use:

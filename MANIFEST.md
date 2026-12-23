@@ -146,12 +146,17 @@ GHDL and supplies the two generics to the `traffic_tb` top.
 - `simulation_time` bounds HDL time, `delta_cycles` bounds iterations without
   time advancing, and `wall_time` bounds elapsed time per simulation process.
   Use positive durations with units and positive integer delta counts. These
-  limits are independent. Reaching a limit is **not** a pass.
-- **Provisional VHDL completion rule:** use `std.env.finish` on success.
-  NVC and GHDL do not require a marker. XSim requires a preceding
-  `report "SHIRAN_PASS" severity note;` on the successful path only:
-  it can return zero even for `finish(1)`. Set `xsim_pass` to the exact
-  note text in `[simulation]` or `[test.NAME]` to use another message.
+  limits are independent. Reaching a limit is **not** a pass. A real
+  finish executed at the time bound is not a timeout.
+- **First-release completion rule:** require a zero exit, a successful
+  finish and no assertion errors or failures. A stop or quiet end is
+  incomplete. In VHDL use `std.env.finish` or `std.env.finish(0)`;
+  NVC and GHDL do not require a marker.
+- XSim also requires an exact success message before finish. For a VHDL
+  top, use `report "SHIRAN_PASS" severity note;` only after all checks pass:
+  XSim can return zero even for `finish(1)`. For a Verilog or SystemVerilog
+  top, use `$display("SHIRAN_PASS");` followed by `$finish;`. Set `xsim_pass`
+  in `[simulation]` or `[test.NAME]` to reuse an existing success message.
   See the [working XSim example](probes/sim/xsim.toml). A selected XSim
   run needs the exact `vivado` pin; an NVC or GHDL run does not.
 

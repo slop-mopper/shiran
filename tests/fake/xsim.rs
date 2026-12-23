@@ -88,6 +88,10 @@ case "$tool" in
         case "$MODE" in
             reversed|limit) exit 0 ;;
             stop) echo '$stop called at time : 2 ns'; exit 0 ;;
+            printed_then_stop)
+                echo '$finish called at time : 1 ns'
+                echo '$stop called at time : 2 ns'
+                exit 0 ;;
         esac
         echo '$finish called at time : 60 ns'
         case "$MODE" in
@@ -245,10 +249,9 @@ fn pinned_suite_uses_ordered_sources_and_private_waves()
 		);
 	}
 	assert_eq!(files[3], "nosort");
-	assert_eq!(
-		fs::read_to_string(work.join("run.tcl")).unwrap(),
-		"log_wave -r /*\nrun 200ns\nquit\n"
-	);
+	let script = fs::read_to_string(work.join("run.tcl")).unwrap();
+	assert!(script.starts_with("log_wave -r /*\nrun 200ns\n"));
+	assert!(script.ends_with("\nexit 1\n"));
 	let stages = fs::read_to_string(project.0.path().join("stages")).unwrap();
 	assert!(stages.contains("--debug typical --generic_top scenario=0 bench.stepper_tb"));
 	assert!(stages.contains("--maxdeltaid 321 --wdb trace.wdb"));
@@ -270,6 +273,7 @@ fn xsim_rejects_failed_stages_and_zero_exit_without_clean_completion()
 		("silent", "incomplete"),
 		("limit", "incomplete"),
 		("stop", "incomplete"),
+		("printed_then_stop", "incomplete"),
 		("unmarked", "incomplete"),
 		("wrong", "incomplete"),
 		("reversed", "incomplete"),
@@ -332,7 +336,9 @@ fn xsim_defaults_and_other_simulators_coexist()
 	assert!(summary.contains("2 passed, 0 failed"));
 	let run = summary.lines().find_map(|line| line.strip_prefix("Artefacts: ")).unwrap();
 	let script = Path::new(run).join("demo-xsim/run.tcl");
-	assert_eq!(fs::read_to_string(script).unwrap(), "run all\nquit\n");
+	let script = fs::read_to_string(script).unwrap();
+	assert!(script.starts_with("run all\n"));
+	assert!(script.ends_with("\nexit 1\n"));
 	let output = command.env("MODE", "early").output().unwrap();
 	assert!(String::from_utf8_lossy(&output.stdout).contains("PASS  demo [ghdl]"));
 	expect_error(output, "1 passed, 1 failed");
