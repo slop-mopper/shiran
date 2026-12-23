@@ -54,6 +54,23 @@ reproduced two failures independently of the gaps in platform coverage.
   the space. This is regeneration, not bit-for-bit reproducibility or a
   boot test. No board connection, programming or flashing was requested.
 
+### Clean checkout of the committed implementation
+
+On Linux, `git clone --no-local` of `42e807b` and `git archive` of the
+same commit gave identical contents for all 132 files. The clone started
+without `target/` or `.shiran/`. With empty build directories and cached
+crates, locked offline builds passed on stable Rust 1.100.1, as did Clippy,
+nightly formatting, 98 ordinary tests and three opt-in simulator tests.
+The separate `probes/deps` parser tests also passed.
+
+The copied x86-64 static PIE had no ELF interpreter or `NEEDED` entries.
+It planned VHDL and mixed HDL without tools on `PATH`. From archived
+fixture inputs, NVC 1.23.1 and GHDL 6.0.0 passed cold and warm, each
+reusing ten analysed files on the second run. The headless 2023.1 Zynq
+build above also passed from the archive: the XSA's bitstream matched
+`design.bit`, the FSBL, application and `BOOT.BIN` were present, and all
+six source inputs were unchanged. No hardware was programmed or booted.
+
 ### Remaining release decisions and checks
 
 - **Windows is unverified.** Only the Linux Rust target was installed.
