@@ -27,6 +27,12 @@ fn fixture() -> Project
 set -eu
 test "$*" = '-mode batch -notrace -nojournal -nolog -source build.tcl'
 case "$MODE" in
+    libraries)
+        dir=${LD_LIBRARY_PATH%%:*}
+        test -L "$dir/renamed.so"
+        test "$(readlink "$dir/renamed.so")" = "$ROOT/lib/source.so"
+        echo "$dir" >"$ROOT/seen"
+        test "$EXIT" = 0 || exit "$EXIT" ;;
     configured)
         test "$FROM_USER" = 'global only'
         test "$REPLACED" = "$EXPECTED" ;;
@@ -151,6 +157,42 @@ fn import_uses_global_defaults_without_a_manifest_and_overlays_only_the_xpr_dire
 			.output()
 			.unwrap(),
 	);
+}
+
+#[cfg(target_os = "linux")]
+fn import_libraries(project: &Project)
+{
+	project.write("lib/source.so", "fixture");
+	project.write(
+		"user/shiran/config.toml",
+		&format!(
+			"[vivado.'2025.2']\nlibrary_files=[{{source='{}/lib/source.so', target='renamed.so'}}]",
+			project.0.path().display()
+		),
+	);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn import_uses_the_global_library_alias_and_removes_it_on_success_or_failure()
+{
+	let project = fixture();
+	let root = project.0.path();
+	import_libraries(&project);
+	fs::remove_file(root.join("shiran.toml")).unwrap();
+	for code in ["0", "127"] {
+		let result = import(&project, "libraries")
+			.env("EXIT", code)
+			.args(["--reference-sources", "--dry-run"])
+			.output()
+			.unwrap();
+		assert_eq!(result.status.success(), code == "0", "{result:?}");
+		let dir = fs::read_to_string(root.join("seen")).unwrap();
+		fs::remove_file(root.join("seen")).unwrap();
+		assert!(!std::path::Path::new(dir.trim()).exists());
+		assert_eq!(fs::read_dir(root.join("temp")).unwrap().count(), 0);
+		assert_eq!(fs::read_to_string(root.join("lib/source.so")).unwrap(), "fixture");
+	}
 }
 
 #[test]
@@ -420,6 +462,8 @@ fn interrupted_import_stops_the_launcher_and_removes_its_private_project()
 	for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP] {
 		let project = fixture();
 		let root = project.0.path();
+		#[cfg(target_os = "linux")]
+		import_libraries(&project);
 		let child = import(&project, "running")
 			.args(["--copy-sources", "--output", "candidate"])
 			.stdout(Stdio::null())

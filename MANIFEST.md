@@ -60,7 +60,9 @@ ordering is an exception, not a prerequisite for using globs.
 **Local toolchains:** an optional per-user `config.toml` maps exact Vivado
 pins to installations and workarounds and can locate NVC and GHDL. An
 ignored `shiran.local.toml` beside the root manifest overrides individual
-paths and environment variables. During XPR import the checkout file is
+paths and environment variables. On Linux, a checkout can also replace the
+release's [Vivado library symlinks](README.md#missing-vivado-libraries-on-linux)
+with its own `library_files` list. During XPR import the checkout file is
 resolved beside the XPR instead. Neither file is a manifest fragment: do
 not add it to `include`. Dependencies do not supply machine settings.
 These files cannot change the project's required release, select a simulator

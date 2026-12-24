@@ -127,6 +127,37 @@ and series, the ARM drivers and Bootgen as applicable. It uses temporary
 storage and retains diagnostic logs on probe failure. It does not build,
 test licence checkout, connect to a board or verify hardware drivers.
 
+### Missing Vivado libraries on Linux
+
+If Vivado needs a few shared libraries, use `library_files` in either
+machine settings file instead of adding a whole system directory to
+`LD_LIBRARY_PATH`. For example, in `~/.config/shiran/config.toml`:
+
+```toml
+[vivado."2025.2"]
+library_files = [
+    "/opt/compat/lib/libexample.so.1",
+    { source = "/opt/compat/lib/libother.so.2.7", target = "libother.so.2" },
+]
+```
+
+A plain path keeps its filename. The second entry exposes the file only
+under the specified link name. Sources must be absolute paths to regular
+files (existing symlinks to files are fine). Each target must be a unique,
+non-empty filename, not `.` or `..`, with no `/` or `\`. Only alias
+libraries you know are ABI-compatible: renaming a link does not change
+the library. A checkout list replaces the per-user list for that release;
+use `library_files = []` to disable it.
+
+Shiran creates the symlinks in a private temporary directory and prepends
+it to Vivado's effective `LD_LIBRARY_PATH`, including when importing an
+XPR. This preserves the path selected by `SHIRAN_VIVADO_LD_LIBRARY_PATH`,
+`env.LD_LIBRARY_PATH` or the inherited environment, in that order. It
+affects Vivado and its children, not the parent shell or other tools
+started separately by Shiran. Shiran removes the directory on normal
+return or failure. `tools list` shows the mappings without creating links;
+`doctor` checks them when it probes Vivado.
+
 ## Project file
 
 Place `shiran.toml` in the project root. For example, with the three VHDL

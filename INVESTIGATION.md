@@ -155,6 +155,23 @@ simulation example also passed with NVC 1.23.1 and GHDL 6.0.0 selected
 from the per-user file. These Linux fixtures did not test Windows
 `APPDATA` lookup or a particular distribution's loader workarounds.
 
+### Selected Linux libraries for Vivado
+
+On 2021.1_AR76780, 2023.1 and 2025.2, `doctor` and a counter IP XPR
+export used a per-user `library_files` list. The fixture's IP Tcl checked
+the private directory mode (0700) and symlink, then ran an ELF helper
+that called functions in two test libraries. One kept its filename; the
+other required an alias matching its `DT_NEEDED` entry. The helper failed
+with just the original directory on `LD_LIBRARY_PATH` and passed inside
+each Vivado session.
+
+Reference-mode XPR import dry runs also passed with a test launcher linked
+against both libraries before it executed the real Vivado. Disabling the
+per-user settings reproduced the missing alias at startup on each release.
+The original libraries, settings and saved XPR hashes were unchanged and
+no staged directories remained. This tests loader lookup, not compatibility
+between different library ABIs or any particular distribution's packages.
+
 ## Linux musl and third-party licences
 
 The earlier GNU static PIE had no dynamic dependencies, but its link map

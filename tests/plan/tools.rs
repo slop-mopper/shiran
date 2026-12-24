@@ -350,6 +350,191 @@ echo "Vivado v2025.2"
 		assert!(!success(output).contains("env.KEEP"));
 	}
 
+	#[cfg(target_os = "linux")]
+	#[test]
+	fn library_files_require_absolute_sources_and_unique_single_filenames()
+	{
+		let project = Project::new("vivado='2025.2'");
+		let check = |files: &str, error: &str| {
+			project.write(
+				"shiran.local.toml",
+				&format!("[vivado.'2025.2']\nlibrary_files=[{files}]"),
+			);
+			project.fails(&["tools", "list"], error);
+		};
+		for name in [
+			"",
+			".",
+			"..",
+			"/lib.so",
+			"../lib.so",
+			"./lib.so",
+			"a/b",
+			"a//b",
+			"lib.so/",
+			"lib.so/.",
+			r"a\b",
+			r"C:\lib.so",
+		] {
+			check(
+				&format!("{{source='/lib/original', target='{name}'}}"),
+				"single filename",
+			);
+		}
+		check(r#"{source='/lib/original', target="lib\u0000.so"}"#, "single filename");
+		check("'relative/lib.so'", "absolute path");
+		check("{source='relative', target='lib.so'}", "absolute path");
+		check("'/lib/a.so', '/other/a.so'", "duplicate library target");
+		check(
+			"'/lib/a.so', {source='/lib/b.so', target='a.so'}",
+			"duplicate library target",
+		);
+		check("{source='/lib/a.so', target='a', typo=1}", "shiran.local.toml");
+	}
+
+	#[cfg(target_os = "linux")]
+	fn library_project() -> Project
+	{
+		let project =
+			Project::new("vivado='2025.2'\n[target.board]\npart='xc7z020clg400-1'\ntop='demo'\nsources=['demo.vhd']");
+		project.write("demo.vhd", DEMO);
+		project
+	}
+
+	#[cfg(target_os = "linux")]
+	#[test]
+	fn library_files_preserve_the_effective_loader_path_and_follow_checkout_precedence()
+	{
+		let project = library_project();
+		let root = project.0.path();
+		project.write("lib/plain.so.1", "plain\n");
+		project.write("lib/other.so.2", "other\n");
+		project.write(
+			"user/shiran/config.toml",
+			&format!(
+				r#"
+[vivado."2025.2"]
+library_files = [
+    '{0}/lib/plain.so.1',
+    {{ source = '{0}/lib/other.so.2', target = 'alias.so' }},
+]
+[vivado."2025.2_patch"]
+library_files = ['/wrong/release.so']
+"#,
+				root.display()
+			),
+		);
+		executable(
+			&project,
+			"bin/vivado",
+			r#"
+test "$*" = -version
+if test "$MODE" = disabled; then
+    test "$LD_LIBRARY_PATH" = "$BASE"
+else
+    dir=${LD_LIBRARY_PATH%%:*}
+    test "$LD_LIBRARY_PATH" = "$dir${BASE:+:$BASE}"
+    test -L "$dir/plain.so.1"
+    read -r value <"$dir/plain.so.1"
+    test "$value" = "$MODE"
+    test ! -e "$dir/other.so.2"
+    if test "$MODE" = plain; then
+        test -L "$dir/alias.so"
+        read -r value <"$dir/alias.so"
+        test "$value" = other
+    else
+        test ! -e "$dir/alias.so"
+    fi
+fi
+echo 'Vivado v2025.2'
+"#,
+		);
+		let mut doctor = command(&project);
+		doctor
+			.arg("doctor")
+			.env("MODE", "plain")
+			.env_remove("SHIRAN_VIVADO_LD_LIBRARY_PATH")
+			.env_remove("LD_LIBRARY_PATH");
+		let check = |doctor: &mut Command, base: &str| {
+			let text = success(doctor.env("BASE", base).output().unwrap());
+			// Only the fixture's .keep should remain in TMPDIR.
+			assert_eq!(fs::read_dir(root.join("tmp")).unwrap().count(), 1);
+			text
+		};
+		let text = check(&mut doctor, "");
+		assert!(
+			text.contains("alias.so") && text.contains("other.so.2 [global config.toml]"),
+			"{text}"
+		);
+		check(doctor.env("LD_LIBRARY_PATH", ""), "");
+		check(doctor.env("LD_LIBRARY_PATH", "one:two"), "one:two");
+		let local = "[vivado.'2025.2']\nenv.LD_LIBRARY_PATH='checkout'";
+		project.write("shiran.local.toml", local);
+		check(&mut doctor, "checkout");
+		check(doctor.env("SHIRAN_VIVADO_LD_LIBRARY_PATH", "ci"), "ci");
+
+		let source = root.join("lib/other.so.2");
+		project.write(
+			"shiran.local.toml",
+			&format!(
+				"{local}\nlibrary_files=[{{source='{}', target='plain.so.1'}}]",
+				source.display()
+			),
+		);
+		let text = check(doctor.env("MODE", "other"), "ci");
+		assert!(!text.contains("alias.so"));
+		project.write("shiran.local.toml", &format!("{local}\nlibrary_files=[]"));
+		check(doctor.env("MODE", "disabled"), "ci");
+		assert_eq!(fs::read_to_string(source).unwrap(), "other\n");
+	}
+
+	#[cfg(target_os = "linux")]
+	#[test]
+	fn library_files_are_checked_only_before_launch_and_bad_sources_stop_vivado()
+	{
+		let project = library_project();
+		let root = project.0.path();
+		project.write("lib/good.so", "ok");
+		executable(&project, "bin/vivado", "echo launched >\"$MARKER\"");
+		for bad in ["lib/missing.so", "lib"] {
+			project.write(
+				"shiran.local.toml",
+				&format!(
+					"[vivado.'2025.2']\nlibrary_files=['{0}/lib/good.so', '{0}/{bad}']",
+					root.display()
+				),
+			);
+			let mut list = command(&project);
+			let text = success(list.env("TMPDIR", root.join("absent")).args(["tools", "list"]).output().unwrap());
+			assert!(text.contains("good.so") && text.contains("bin/vivado"), "{text}");
+			let output = command(&project).env("MARKER", root.join("marker")).arg("doctor").output().unwrap();
+			expect_error(output, &root.join(bad).to_string_lossy());
+			assert!(!root.join("marker").exists());
+			assert_eq!(fs::read_dir(root.join("tmp")).unwrap().count(), 1);
+		}
+	}
+
+	#[cfg(target_os = "linux")]
+	#[test]
+	fn library_files_reject_loader_separators_and_tokens_in_temporary_paths()
+	{
+		let project = library_project();
+		let root = project.0.path();
+		project.write("lib/good.so", "fixture");
+		project.write(
+			"shiran.local.toml",
+			&format!("[vivado.'2025.2']\nlibrary_files=['{}/lib/good.so']", root.display()),
+		);
+		executable(&project, "bin/vivado", "echo 'Vivado v2025.2'");
+		for name in ["split:path", "split;path", "$ORIGIN"] {
+			let temp = root.join(name);
+			fs::create_dir(&temp).unwrap();
+			let output = command(&project).env("TMPDIR", &temp).arg("doctor").output().unwrap();
+			expect_error(output, "check TMPDIR");
+			assert_eq!(fs::read_dir(&temp).unwrap().count(), 0);
+		}
+	}
+
 	#[test]
 	fn doctor_checks_the_required_vitis_api_without_building()
 	{

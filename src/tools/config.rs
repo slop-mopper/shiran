@@ -17,6 +17,8 @@ use anyhow::Result;
 use anyhow::ensure;
 use serde::Deserialize;
 
+use super::libraries::LibraryFiles;
+
 const CHECKOUT: &str = "shiran.local.toml";
 
 /// Only use absolute bases. In particular, an empty or relative XDG path
@@ -45,6 +47,7 @@ struct Installation
 {
 	path: Option<PathBuf>,
 	vitis: Option<PathBuf>,
+	library_files: Option<LibraryFiles>,
 	#[serde(default)]
 	env: BTreeMap<String, String>,
 }
@@ -160,6 +163,14 @@ impl Local
 		self.path(|settings| settings.vivado.get(pin)?.vitis.as_ref())
 	}
 
+	/// The checkout can replace the entire list, including with an empty one.
+	pub(super) fn library_files(&self, pin: &str) -> Option<(&'static str, &LibraryFiles)>
+	{
+		self.settings()
+			.rev()
+			.find_map(|(origin, settings)| Some((origin, settings.vivado.get(pin)?.library_files.as_ref()?)))
+	}
+
 	/// Overlay individual variables rather than replacing an entire environment.
 	/// Windows treats environment names case-insensitively.
 	pub(super) fn environment(&self, pin: &str) -> BTreeMap<String, (&'static str, &str)>
@@ -200,6 +211,11 @@ impl Local
 			}
 			if let Some((origin, path)) = self.vitis_root(pin) {
 				println!("  Vitis: {} [{origin}]", path.display());
+			}
+			if let Some((origin, files)) = self.library_files(pin) {
+				for (name, source) in &files.links {
+					println!("  library_files: {name} -> {} [{origin}]", source.display());
+				}
 			}
 			for (key, (origin, _)) in self.environment(pin) {
 				println!("  env.{key} [{origin}]");

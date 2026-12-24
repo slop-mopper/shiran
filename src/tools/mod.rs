@@ -6,6 +6,7 @@
 
 mod config;
 mod discover;
+mod libraries;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -37,7 +38,12 @@ impl Local
 		};
 		let binary = format!("{name}{}", std::env::consts::EXE_SUFFIX);
 		let (path, origin) = process::resolve_executable(&binary, variable, self.simulator_path(name))?;
-		Ok(Launcher { path, origin: origin.to_owned(), env: BTreeMap::new() })
+		Ok(Launcher {
+			path,
+			origin: origin.to_owned(),
+			env: BTreeMap::new(),
+			libraries: None,
+		})
 	}
 
 	fn vendor(&self, pin: &str, file: &str, variable: &str, configured: Option<(&str, PathBuf)>) -> Result<Launcher>
@@ -48,11 +54,12 @@ impl Local
 			.into_iter()
 			.map(|(key, (_, value))| (key, value.to_owned()))
 			.collect();
-		Ok(Launcher { path, origin: origin.to_owned(), env })
+		Ok(Launcher { path, origin: origin.to_owned(), env, libraries: None })
 	}
 
-	/// Resolve the exact pin, keeping the upgrade destination's override separate.
-	pub(crate) fn vivado(&self, pin: &str, upgrade: bool) -> Result<Launcher>
+	/// Look up an installation without staging libraries for `tools list`
+	/// or a Vitis sibling search.
+	fn find_vivado(&self, pin: &str, upgrade: bool) -> Result<Launcher>
 	{
 		let variable = if upgrade {
 			"SHIRAN_VIVADO_UPGRADE"
@@ -62,6 +69,16 @@ impl Local
 		let file = vendor_file("vivado");
 		let configured = self.vivado_root(pin).map(|(origin, root)| (origin, root.join("bin").join(&file)));
 		self.vendor(pin, &file, variable, configured)
+	}
+
+	/// Prepare only the selected release's libraries for a Vivado invocation.
+	pub(crate) fn vivado(&self, pin: &str, upgrade: bool) -> Result<Launcher>
+	{
+		let mut launcher = self.find_vivado(pin, upgrade)?;
+		if let Some((origin, files)) = self.library_files(pin) {
+			launcher.libraries = files.stage().with_context(|| format!("Vivado {pin} library_files [{origin}]"))?;
+		}
+		Ok(launcher)
 	}
 
 	/// Prefer an explicit Vitis root, then a sibling of the selected Vivado.
@@ -75,7 +92,7 @@ impl Local
 			None
 		} else {
 			// Vivado is only a hint here: flash-targets can run with Vitis alone.
-			self.vivado(pin, false)
+			self.find_vivado(pin, false)
 				.ok()
 				.and_then(|vivado| sibling_vitis_root(&vivado.path))
 				.map(|root| root.join("bin").join(&file))
@@ -113,6 +130,7 @@ pub(crate) struct Launcher
 	/// Configuration file, override variable or search rule that selected this launcher.
 	pub origin: String,
 	env: BTreeMap<String, String>,
+	libraries: Option<tempfile::TempDir>,
 }
 
 impl Launcher
@@ -120,7 +138,12 @@ impl Launcher
 	/// Use this installation's settings for one of its associated tools.
 	pub(crate) fn companion(&self, path: PathBuf) -> Self
 	{
-		Self { path, origin: self.origin.clone(), env: self.env.clone() }
+		Self {
+			path,
+			origin: self.origin.clone(),
+			env: self.env.clone(),
+			libraries: None,
+		}
 	}
 
 	/// Start with the inherited environment and apply only this release's settings.
@@ -139,6 +162,9 @@ impl Launcher
 			if let Some(value) = std::env::var_os(format!("SHIRAN_VIVADO_{variable}")) {
 				command.env(variable, value);
 			}
+		}
+		if let Some(dir) = &self.libraries {
+			libraries::prepend(&mut command, dir.path());
 		}
 		command
 	}
@@ -176,7 +202,7 @@ pub(crate) fn list(project: &Project, global: bool) -> Result<()>
 	};
 	if let Some(pin) = &project.vivado {
 		println!("Required release: {pin}");
-		show("Vivado", local.vivado(pin, false));
+		show("Vivado", local.find_vivado(pin, false));
 		show("Vitis", crate::vitis::launcher(&local, pin));
 	}
 	for name in ["nvc", "ghdl"] {

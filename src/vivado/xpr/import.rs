@@ -40,7 +40,6 @@ pub(crate) fn import_xpr(path: &Path, copy: bool, dry_run: bool, output: Option<
 	);
 	let release = saved_release(&xpr)?;
 	let local = Local::load(xpr.parent().context("missing XPR directory")?, global)?;
-	let executable = local.vivado(&release, false)?;
 	let script = format!(
 		"set release {}\nset xpr {}\n{}\n{}",
 		script::word(&release)?,
@@ -49,7 +48,9 @@ pub(crate) fn import_xpr(path: &Path, copy: bool, dry_run: bool, output: Option<
 		include_str!("import.tcl")
 	);
 
+	// Preparing Vivado may already create a temporary library directory.
 	interrupt::install().context("installing import interrupt handler")?;
+	let executable = local.vivado(&release, false)?;
 	let session = tempfile::Builder::new().prefix("shiran-import-").tempdir()?;
 	let result = vivado::launch_in(session.path(), &executable, &release, Mode::Import, script, |dir| {
 		if let Some(message) = vivado::session_result(dir, "import")? {
