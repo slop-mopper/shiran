@@ -98,8 +98,11 @@ or machine-specific state may be necessary.
 ## Working practices
 
 - Inspect relevant code, tests and local changes first. Keep changes focused
-  and preserve unrelated work. Keep implementation, tests and documentation
-  together.
+  and preserve unrelated work. Keep implementation and tests together.
+- Before every commit, check the project documentation and the user manual
+  (`docs/manual/`) against the changes. Include any necessary updates in the
+  same commit. When the manual changes, rebuild and check both editions as
+  described in `docs/README.md`.
 - Commit completed work without asking for confirmation. Stage only relevant
   changes and do not push unless the user explicitly requests it.
 - Use British English in first-party identifiers, comments, documentation,
