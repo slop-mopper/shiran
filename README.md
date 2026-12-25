@@ -11,10 +11,12 @@ No VUnit or system Python is needed.
 
 The [user manual](docs/README.md) includes tutorials for simulation, hardware
 builds, Vivado import and export, and Zynq software, followed by command and
-configuration references. Read the latest deployment on GitHub Pages or
-download `shiran.html` and `shiran.pdf` from the GitHub Release for your
-version. See [MANIFEST.md](MANIFEST.md) for the schema design and its
-current limits.
+configuration references. On GitHub Pages, select your release in the manual
+header or choose **Dev** for `master`. The site opens at the latest stable
+release, or the development manual if there isn't a stable release yet.
+For offline use, download `shiran.html` or `shiran.pdf` from your GitHub
+Release. See [MANIFEST.md](MANIFEST.md) for the schema design and its current
+limits.
 
 ## Try it
 

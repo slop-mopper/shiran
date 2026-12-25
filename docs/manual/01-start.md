@@ -43,7 +43,9 @@ shiran --version
 shiran tools discover
 ```
 
-The version is that of *shiran* itself. Discovery lists candidates without running them. No Python, Tcl or Java installation is required by *shiran*; keep the vendor installations intact, including their launchers, interpreters and host libraries.
+On GitHub Pages, select the version printed by `shiran --version` in the manual header. Choose **Dev** if you're working from `master`. The **PDF** link opens the same edition. For offline use, download `shiran.html` or `shiran.pdf` from the corresponding GitHub Release.
+
+Discovery lists candidates without running them. No Python, Tcl or Java installation is required by *shiran*; keep the vendor installations intact, including their launchers, interpreters and host libraries.
 
 ### Select a simulator
 

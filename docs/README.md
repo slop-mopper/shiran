@@ -19,20 +19,42 @@ from a GitHub Release, or build either edition below.
 
 In the repository's **Settings → Pages**, set **Build and deployment → Source**
 to **GitHub Actions**. Under **Settings → Environments → github-pages**, check
-that the deployment rules allow the branches and tags you want to publish.
+that the deployment rules allow `master` and release tags.
 
 The [User manual workflow](../.github/workflows/manual.yml) builds and checks
-both editions on every branch and tag push. All branches and tags publish to
-**the same site**. A feature branch or an older tag can therefore replace the
-manual on the site. Follow the deployment URL in the workflow run to read
-the HTML edition. The **PDF** link opens `shiran.pdf` alongside it.
+both editions on each branch and tag push. You can download the `manual`
+artefact from the workflow run. Only `master` and tags update GitHub Pages.
 
-A tag push also creates a GitHub Release with generated notes and attaches
-`shiran.html` and `shiran.pdf` from that build. The release job doesn't wait
-for the Pages deployment. If the release already exists, the job replaces
-only the two manual files, leaving the notes and other assets alone.
-The version printed in both editions comes from `Cargo.toml`, so update it
-before tagging a new version.
+| Address relative to the site root | Manual |
+| --- | --- |
+| `dev/` | Current `master`, including when the workflow runs for a tag |
+| `v1.2.0/` | The `v1.2.0` release, for example |
+| `latest/` and the site root | Highest stable version, or `dev/` until the first stable release |
+
+Each directory contains `index.html` and `shiran.pdf`. The version selector
+reads `versions.json` from the site root. It appears only in the Pages copies.
+
+### Publish a release
+
+Update the version in `Cargo.toml` before tagging. Both editions print that
+version. Use a tag such as `v1.2.0` or `v1.3.0-rc.1` (the `v` is optional).
+The workflow creates a GitHub Release with generated notes and attaches
+`shiran.html` and `shiran.pdf`. It marks new releases with a suffix such as
+`-rc.1` as pre-releases. If the release already exists, the workflow replaces
+only those two assets and leaves its settings and notes alone.
+
+After publication, [the site builder](pages.py) downloads both files from
+each published release that has a manual. It compares the three version
+numbers, so publishing `v1.9.2` after `v1.10.0` won't change `latest/`.
+Tags with a pre-release suffix and releases marked as pre-releases on GitHub
+are excluded from that comparison. Other tag formats appear in the selector
+under their tag names, but use `releases/<release ID>/` as their address and
+can't become the default.
+
+Keep the two files on each release. The site builder skips drafts and releases
+without either file. If just one file is missing or a download fails, the
+deployment stops and the previous site remains available. Restore the missing
+asset and re-run the workflow. A Pages failure doesn't undo a release.
 
 ## Build both editions
 
@@ -79,7 +101,12 @@ the Chromium headless shell and check the two files:
 cargo build --locked
 python -m playwright install chromium --only-shell
 python docs/check.py
+python docs/test_pages.py
 ```
+
+The Pages tests use local release fixtures and Chromium to check the version
+selector, links between editions and the choice of stable version. They don't
+contact GitHub.
 
 On a minimal Ubuntu host, add `--with-deps` to the Playwright install command
 to install Chromium's system dependencies, including Liberation Serif. This

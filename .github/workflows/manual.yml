@@ -9,6 +9,12 @@ on: push
 permissions:
   contents: read
 
+# Each deployment replaces the whole site. Serialise assembly as well as
+# deployment, so two simultaneous pushes cannot drop each other's editions.
+concurrency:
+  group: ${{ (github.ref == 'refs/heads/master' || github.ref_type == 'tag') && 'manual-site' || github.run_id }}
+  queue: max
+
 jobs:
   build:
     if: ${{ !github.event.deleted }}
@@ -20,50 +26,23 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Install manual tools, Chromium and Liberation Serif
-        run: |
+      - name: Build and check both editions
+        run: &build-manual |
           sh docs/setup.sh
+          . target/manual/venv/bin/activate
           # Playwright's Ubuntu dependencies include fonts-liberation.
-          target/manual/venv/bin/python -m playwright install --with-deps --only-shell chromium
-      - name: Build the CLI and check both editions
-        run: |
+          python -m playwright install --with-deps --only-shell chromium
           cargo build --locked
-          target/manual/venv/bin/python docs/build.py
-          target/manual/venv/bin/python docs/check.py
-      - name: Stage only the published files
-        run: |
-          mkdir target/site
-          cp target/manual/shiran.html target/site/index.html
-          cp target/manual/shiran.pdf target/site/shiran.pdf
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        with:
-          path: target/site
-      - name: Save the original filenames for the release
-        if: github.ref_type == 'tag'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          python docs/build.py
+          python docs/check.py
+          python docs/test_pages.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: manual
           path: |
             target/manual/shiran.html
             target/manual/shiran.pdf
           if-no-files-found: error
-
-  pages:
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      pages: write
-      id-token: write
-    concurrency:
-      group: github-pages
-      # A new push must not replace a deployment still waiting for the site.
-      queue: max
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   release:
     if: github.ref_type == 'tag'
@@ -83,5 +62,58 @@ jobs:
           if gh release view -- "$GITHUB_REF_NAME" > /dev/null; then
             gh release upload --clobber -- "$GITHUB_REF_NAME" shiran.html shiran.pdf
           else
-            gh release create --verify-tag --generate-notes -- "$GITHUB_REF_NAME" shiran.html shiran.pdf
+            flags=()
+            if [[ "$GITHUB_REF_NAME" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+- ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create --verify-tag --generate-notes "${flags[@]}" -- "$GITHUB_REF_NAME" shiran.html shiran.pdf
           fi
+
+  site:
+    needs: [build, release]
+    # The release job is deliberately skipped on branch pushes.
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (github.ref == 'refs/heads/master' || needs.release.result == 'success')
+    runs-on: ubuntu-24.04
+    steps:
+      - id: master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/master
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Reuse the checked manual if the push built current master
+        if: steps.master.outputs.commit == github.sha
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manual
+          path: target/manual
+      - name: Build the development edition from current master
+        if: steps.master.outputs.commit != github.sha
+        run: *build-manual
+      - name: Assemble the development and released manuals
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python docs/pages.py
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: target/site
+
+  pages:
+    needs: site
+    if: ${{ !cancelled() && needs.site.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

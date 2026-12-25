@@ -1,0 +1,86 @@
+<!-- versions.html -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- This file was created by an AI model: gpt-6.3-astra -->
+
+<style>
+.tools{min-width:0;gap:12px}
+.edition{margin-left:auto;max-width:clamp(150px,18vw,240px);min-width:0;height:36px;
+  background:var(--paper);color:var(--ink);border:1px solid var(--rule);
+  border-radius:6px;padding:0 6px;font:500 13px var(--sans);cursor:pointer}
+.edition:hover{border-color:var(--rust)}
+.edition-note{background:var(--light);color:var(--ink);text-align:center;
+  font:500 14px/1.5 var(--sans);padding:6px 5vw}
+.edition-note a{margin-left:8px}
+@media(max-width:620px){
+  .subtitle{display:none}
+  .tools{gap:6px;padding:0 3vw 0 0}
+  .edition{max-width:calc(100vw - 248px);padding:0 2px}
+}
+@media(max-width:380px){
+  .tools{gap:4px}
+  .tools button{width:28px}
+  .edition{max-width:calc(100vw - 222px)}
+}
+</style>
+<script>
+// Pages adds this fragment to its copies, including manuals from older tags.
+document.addEventListener('DOMContentLoaded', async () => {
+  const base = new URL('@@ROOT@@', location.href);
+  const edition = '@@EDITION@@';
+  // An older edition may have the table but not the field we're reading.
+  const fragment = location.hash.slice(1);
+  if (fragment && !document.getElementById(fragment)) {
+    const chapters = Array.from(document.querySelectorAll('.chapter'));
+    const parent = chapters.filter(c => fragment.startsWith(c.id + '-'))
+                           .sort((a,b) => b.id.length - a.id.length)[0];
+    location.replace('#' + (parent || chapters[0]).id);
+  }
+
+  // If the index is unavailable, leave the manual's own version in place.
+  let index;
+  try {
+    const response = await fetch(new URL('versions.json', base));
+    if (!response.ok) return;
+    index = await response.json();
+  } catch { return; }
+  const {latest, releases} = index;
+  const menu = document.createElement('select');
+  menu.className = 'edition';
+  menu.setAttribute('aria-label', 'Manual version');
+  menu.add(new Option('Dev (unreleased)', 'dev'));
+  for (const {tag, path, prerelease} of releases) {
+    const suffix = path === latest ? ' (latest)' : prerelease ? ' (pre-release)' : '';
+    menu.add(new Option(tag + suffix, path));
+  }
+  menu.value = edition;
+  if (!menu.value) return;
+  document.querySelector('.release').replaceWith(menu);
+
+  const note = document.createElement('div');
+  note.className = 'edition-note';
+  if (edition === 'dev') {
+    note.textContent = 'Development manual for master. Your release may differ.';
+  } else if (edition !== latest) {
+    note.textContent = 'You’re reading the manual for ' + menu.selectedOptions[0].text + '.';
+  }
+  const link = document.createElement('a');
+  if (note.textContent) {
+    if (latest) {
+      link.textContent = 'Latest stable release: ' + latest;
+      note.append(link);
+    }
+    document.querySelector('.top').after(note);
+  }
+
+  // Keep the topic or field when following either control. Back may restore
+  // the selection made just before the browser left this document.
+  function update() {
+    menu.value = edition;
+    link.href = new URL('latest/' + location.hash, base);
+  }
+  update();
+  window.addEventListener('pageshow', update);
+  window.addEventListener('hashchange', update);
+  menu.onchange = () => location.assign(new URL(menu.value + '/' + location.hash, base));
+});
+</script>
