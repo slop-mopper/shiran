@@ -12,7 +12,27 @@ The Configuration section spans four source files: [projects and tests](manual/0
 [machine settings](manual/10-settings.md).
 
 The links between topics use addresses within the finished manual. To follow
-them, build either edition below.
+them, open the manual on GitHub Pages, download `shiran.html` or `shiran.pdf`
+from a GitHub Release, or build either edition below.
+
+## Publishing on GitHub
+
+In the repository's **Settings → Pages**, set **Build and deployment → Source**
+to **GitHub Actions**. Under **Settings → Environments → github-pages**, check
+that the deployment rules allow the branches and tags you want to publish.
+
+The [User manual workflow](../.github/workflows/manual.yml) builds and checks
+both editions on every branch and tag push. All branches and tags publish to
+**the same site**. A feature branch or an older tag can therefore replace the
+manual on the site. Follow the deployment URL in the workflow run to read
+the HTML edition. The **PDF** link opens `shiran.pdf` alongside it.
+
+A tag push also creates a GitHub Release with generated notes and attaches
+`shiran.html` and `shiran.pdf` from that build. The release job doesn't wait
+for the Pages deployment. If the release already exists, the job replaces
+only the two manual files, leaving the notes and other assets alone.
+The version printed in both editions comes from `Cargo.toml`, so update it
+before tagging a new version.
 
 ## Build both editions
 
@@ -23,13 +43,8 @@ From the repository root, with Python 3.11 or later, `pip`, `venv` and `npm`
 installed, prepare the build directory:
 
 ```sh
-mkdir -p target/manual
-python3 -m venv target/manual/venv
+sh docs/setup.sh
 . target/manual/venv/bin/activate
-python -m pip install pypandoc-binary==1.17 typst==0.15.2 \
-  fonttools==4.69.1 brotli==1.2.1
-npm install --prefix target/manual --ignore-scripts --no-save --no-package-lock \
-  @fontsource/ibm-plex-sans@5.3.1 @fontsource/ibm-plex-mono@5.3.2
 ```
 
 The PDF uses Liberation Serif for body text. Install the regular, italic and
@@ -50,22 +65,25 @@ python docs/build.py
   same manuscript to Typst, which sets the pages, contents and bookmarks
   independently of the browser layout.
 
-Either file can be distributed on its own. Both use the version in
-[`Cargo.toml`](../Cargo.toml). Keep generated files under `target/`.
+Either file can be distributed on its own. If you serve the HTML over HTTP
+or HTTPS, put `shiran.pdf` in the same directory for the PDF link. Keep
+generated files under `target/`.
 
 ## Check an edition
 
-Build the CLI from the same checkout. The checks require PyMuPDF, Playwright
-and its Chromium headless shell. On a minimal Linux host, install Chromium's
-shared-library prerequisites as described in the Playwright installation
-instructions.
+Build the CLI from the same checkout. `docs/setup.sh` installs PyMuPDF and
+Playwright in the virtual environment. With that environment active, install
+the Chromium headless shell and check the two files:
 
 ```sh
 cargo build --locked
-python -m pip install pymupdf==1.27.2.3 playwright==1.59.0
 python -m playwright install chromium --only-shell
 python docs/check.py
 ```
+
+On a minimal Ubuntu host, add `--with-deps` to the Playwright install command
+to install Chromium's system dependencies, including Liberation Serif. This
+requires administrator privileges.
 
 If Cargo uses another target directory, pass the executable path as the sole
 argument to `docs/check.py`. The script reads the CLI's help and version,

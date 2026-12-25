@@ -164,6 +164,7 @@ def check_screen(examples):
             page.wait_for_selector(f'.jump[aria-current=true][href="#{slug}"]', state="attached")
 
         expect("start")
+        assert page.locator(".pdf").is_hidden()
         page.locator("#start a[href='#import-guide']").click()
         expect("import-guide")
         page.go_back()
@@ -199,6 +200,14 @@ def check_screen(examples):
         plain = browser.new_page(offline=True, java_script_enabled=False)
         plain.goto(uri + "#target-part")
         assert plain.locator(".chapter:visible").get_attribute("id") == "target"
+
+        # Serve the same bytes at a project site URL without contacting GitHub.
+        site = "https://example.invalid/shiran/"
+        hosted = browser.new_page(offline=True)
+        hosted.route(site, lambda route: route.fulfill(path=OUT / "shiran.html"))
+        hosted.goto(site)
+        pdf = hosted.locator(".pdf")
+        assert pdf.is_visible() and pdf.evaluate("link => link.href") == site + "shiran.pdf"
         browser.close()
     assert not errors, errors
     print(f"HTML: {len(topics)} topics, offline navigation, search, copy and layout checked")

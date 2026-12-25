@@ -11,9 +11,10 @@ No VUnit or system Python is needed.
 
 The [user manual](docs/README.md) includes tutorials for simulation, hardware
 builds, Vivado import and export, and Zynq software, followed by command and
-configuration references. You can build a single offline HTML file and a
-separately typeset PDF from the same sources. See [MANIFEST.md](MANIFEST.md)
-for the schema design and its current limits.
+configuration references. Read the latest deployment on GitHub Pages or
+download `shiran.html` and `shiran.pdf` from the GitHub Release for your
+version. See [MANIFEST.md](MANIFEST.md) for the schema design and its
+current limits.
 
 ## Try it
 

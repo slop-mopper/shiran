@@ -171,6 +171,7 @@ dialog input{min-width:0;flex:1;padding:5px}
 <div class="tools">
 <button class="open" aria-label="Search the manual"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></svg><span>Search the manual</span><kbd>/</kbd></button>
 <span class="release">Version @@VERSION@@</span>
+<a class="pdf" href="shiran.pdf" aria-label="Open the PDF manual" hidden>PDF</a>
 <button class="mode" aria-label="Use dark theme">
 <svg class="moon" viewBox="0 0 24 24"><path d="M21 14A9.5 9.5 0 0 1 10 3a9.5 9.5 0 1 0 11 11Z"/></svg>
 <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
@@ -191,6 +192,8 @@ dialog input{min-width:0;flex:1;padding:5px}
 <script>
 document.body.classList.remove('nojs');
 const q = s => document.querySelector(s), all = s => Array.from(document.querySelectorAll(s));
+// Pages serves both editions together. The offline HTML file stands alone.
+if (location.protocol==='https:' || location.protocol==='http:') q('.pdf').hidden=false;
 const contents=q('.side'), menu=q('.mobile'), root=document.documentElement;
 function drawer(show) {
   contents.classList.toggle('shown',show);
