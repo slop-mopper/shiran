@@ -7,8 +7,13 @@ Zynq-7000 platforms, C/C++ applications and boot images with Vitis and
 Bootgen. Separate commands support JTAG discovery and experimental
 volatile FPGA programming. Planning and NVC/GHDL simulation do not
 require Vivado or Vitis.
-No VUnit or system Python is needed. See [MANIFEST.md](MANIFEST.md)
-for the supported schema, example projects and current limits.
+No VUnit or system Python is needed.
+
+The [user manual](docs/README.md) includes tutorials for simulation, hardware
+builds, Vivado import and export, and Zynq software, followed by command and
+configuration references. You can build a single offline HTML file and a
+separately typeset PDF from the same sources. See [MANIFEST.md](MANIFEST.md)
+for the schema design and its current limits.
 
 ## Try it
 
